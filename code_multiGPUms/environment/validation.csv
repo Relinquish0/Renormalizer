@@ -1,0 +1,31 @@
+test,status,detail
+smoke:Memory_Scaling:default,passed,Real numerical path in disposable CPU workspace
+smoke:21x21_multiGPU_scaling:default,passed,Real numerical path in disposable CPU workspace
+smoke:11x11_accuracy_efficiency:singleset,passed,Real numerical path in disposable CPU workspace
+smoke:11x11_accuracy_efficiency:multiset,passed,Real numerical path in disposable CPU workspace
+smoke:15x15_2mode:default,passed,Real numerical path in disposable CPU workspace
+smoke:15x15_2mode:native-spade,passed,Real numerical path in disposable CPU workspace
+smoke:15x15_1mode:default,passed,Real numerical path in disposable CPU workspace
+smoke:15x15_1mode:native-spade,passed,Real numerical path in disposable CPU workspace
+smoke:pbi_spectra:run_abs_singleset,passed,Real numerical path in disposable CPU workspace
+smoke:pbi_spectra:run_abs_multiset,passed,Real numerical path in disposable CPU workspace
+smoke:pbi_spectra:run_emi_singleset,passed,Real numerical path in disposable CPU workspace
+smoke:pbi_spectra:run_emi_multiset,passed,Real numerical path in disposable CPU workspace
+smoke:pbi_spectra:run_emi_multiset_ancilla,passed,Real numerical path in disposable CPU workspace
+smoke:p3ht_ttns:default,passed,Real numerical path; native solver seed hook verified where applicable
+smoke:29x29_1mode:default,passed,Real numerical path; native solver seed hook verified where applicable
+smoke:29x29_1mode:native-spade,passed,Real numerical path; native solver seed hook verified where applicable
+restart:15x15_1mode:singleset_chi24,passed,4 samples; maximum population difference 4.440892098500626e-16
+restart:15x15_1mode:multiset_chi24,passed,4 samples; maximum population difference 0.0
+restart:15x15_2mode:singleset_chi24,passed,4 samples; maximum population difference 8.881784197001252e-16
+restart:15x15_2mode:multiset_chi24,passed,4 samples; maximum population difference 2.7755575615628914e-17
+restart:29x29_1mode:multiset,passed,4 samples; maximum population difference 0.0
+restart:29x29_1mode:singleset,passed,4 samples; maximum population difference 2.220446049250313e-16
+environment_cpu,passed,Fresh installation and MPI/SPADE link checks
+environment_cuda12,passed,"Fresh installation, CUDA 12.4 QR and MPI/SPADE link checks"
+mpi_cuda_one_mode,passed,2 MPI ranks sharing one GPU; wavefunction error 9.1e-15
+mpi_cuda_two_mode,passed,2 MPI ranks sharing one GPU; wavefunction error 1.1e-14
+scheduler_continuation,passed,Successor only on complete checkpoint; errors do not resubmit
+scheduler_plan,passed,103 tasks plus 3 dependent reducers; CPU/GPU routing checked without real submission
+memory_analysis,passed,Memory_Scaling launcher and postprocessors require no historical reference paths
+mpi_cuda_mps,passed,"2 MPI ranks sharing one GPU; 2x2 model, 2 TDVP steps, finite normalized populations"

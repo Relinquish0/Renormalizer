@@ -1,0 +1,28 @@
+# Readable CUDA variant; install.sh uses the exact lock instead of solving.
+name: renormalizer-mspaper-cuda12
+channels:
+  - conda-forge
+dependencies:
+  - python=3.8.18
+  - zlib=1.2.13
+  - numpy=1.24.3
+  - scipy=1.10.1
+  - h5py=3.1.0
+  - qutip=4.6.3
+  - pandas=2.0.3
+  - pyyaml=5.4.1
+  - sympy=1.11.1
+  - opt_einsum=3.3.0
+  - matplotlib-base=3.7.2
+  - mpi4py=3.1.6
+  - openmpi=4.1.6
+  - openpyxl=3.1.5
+  - psutil=6.0.0
+  - ipython=8.12.2
+  - gdb
+  - time=1.9
+  - pip=24.2
+  - setuptools=68.2.2
+  - wheel=0.44.0
+  - cupy=12.3.0
+  - cuda-version=12.4

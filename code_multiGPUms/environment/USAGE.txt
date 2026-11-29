@@ -1,0 +1,103 @@
+Reproduction runtime and commands (Linux x86-64)
+================================================
+
+Install once from the repository root:
+  bash code_multiGPUms/environment/install.sh
+  source code_multiGPUms/environment/activate.sh
+  python code_multiGPUms/reproduce.py check --gpu
+
+The default installation contains CUDA 12.4 runtime libraries, CuPy 12.3.0,
+OpenMPI 4.1.6 with mpi4py 3.1.6, the scientific Python dependencies and GDB.
+The NVIDIA driver and Slurm are provided by the compute system. Installation
+does not require a GPU allocation; check --gpu tests CUDA execution when one is
+available. For CPU validation only, install with --cpu. --prefix PATH selects
+a different installation location and never modifies an existing environment.
+
+environment.yml and environment-cuda12.yml are readable specifications.
+conda-linux-64-*.lock contain
+the exact package URLs and SHA-256 hashes of the tested CPU/GPU environments.
+The Python 3.8.18 / zlib 1.2.13 pair permits the original h5py 3.1 and QuTiP 4.6
+dependencies to be installed together. requirements.txt pins the remaining
+pure-Python dependency.
+Its wheel is included in vendor/, so this step does not depend on PyPI.
+Conda packages are downloaded from the locked URLs or an existing package
+cache; the installer therefore needs network access on its first installation.
+The core library is archived from GitHub commit
+54265fef2ee89b7ea2955100f3ac5af695080636, feature/R178-multiset. Keep every
+case-local source/renormalizer and runtime/ snapshot: they contain the numerical
+paths used by the corresponding case and intentionally take import precedence.
+
+vendor/ includes the micromamba installer, the pinned core source archive,
+and the existing SPADE executable with its required Intel runtime libraries.
+SHA256SUMS verifies these archives. The SPADE archive is split into numbered
+parts of at most 48 MiB for convenient distribution; keep all parts together.
+The installer concatenates and extracts them automatically. The executable hash is
+af537a0cab60d2933569d01d35e60bec72a4465f19ff215a84ec58eac1ac0cad.
+The 15x15 cases retain the original GDB seed injection, ABI/hash check and
+archived master seeds (one mode: 73b8c0d5d468da9a4b04881cf77cb2b1; two modes:
+ed2706ab1f2a9dee682a9cc233d90c9f). The 29x29 case now uses the same seed hook
+with a fixed default master seed 20261102, replacing the old clock-dependent
+initial seed. Its new Monte Carlo samples are reproducible; they are not
+claimed to be bitwise copies of the previously archived clock-seeded samples.
+SPADE is the external solver described in DOI 10.1021/acs.jctc.4c01642; its
+propagation algorithms are not reimplemented by this reproduction package.
+Runtime files and third-party code retain their original authorship.
+
+Before a full calculation:
+  python code_multiGPUms/reproduce.py plan all
+  python code_multiGPUms/reproduce.py smoke all --output /tmp/mspaper-smoke
+
+plan prints the complete paper parameter sweeps and conservative host-memory
+requests. smoke performs explicitly small calculations and native solver runs
+in a disposable copy. Smoke outputs are validation data, not paper results or
+GPU performance measurements. The smoke suite leaves the eight result/ folders
+untouched. In particular the 21x21 CPU smoke checks its Krylov/timer paths; it
+does not claim to measure a 21x21 GPU memory peak.
+
+Submit an individual case or all cases, after inspecting the plan:
+  python code_multiGPUms/reproduce.py submit pbi_spectra --sbatch-arg=--partition=YOUR_GPU_PARTITION
+  python code_multiGPUms/reproduce.py submit all --sbatch-arg=--account=YOUR_ACCOUNT --gpu-sbatch-arg=--partition=YOUR_GPU_PARTITION --cpu-sbatch-arg=--partition=YOUR_CPU_PARTITION
+
+Slurm arguments supplied with --sbatch-arg are preserved for continuation jobs.
+--gpu-sbatch-arg and --cpu-sbatch-arg select separate partitions or QoS when
+CPU and GPU allocations have different policies; these options also apply to
+the dependent Surface-hopping reducers.
+The existing Slurm scripts remain usable on their own; they activate the same
+runtime automatically and write under the case's result/ directory.
+
+The largest jobs need 4 or 8 GPUs; Memory_Scaling at 29x29 requests 1200 GiB host
+RAM and its measured GPU requirement exceeds a 32 GiB card. Select hardware
+with sufficient device memory (the original large-memory measurements used
+80 GiB GPUs). Generic scripts deliberately do not embed cluster GPU-model names,
+accounts, QoS or partitions. Resource availability and allocation policy are
+external prerequisites, not inferred by the installer.
+
+Long 15x15 TTNS and 29x29 MPS calculations save complete checkpoints before the
+allocation ends. run_job.py submits the next segment only after a complete
+checkpoint has been published. Failed processes and incomplete checkpoints do
+not trigger blind resubmission. RESUME_FROM selects a checkpoint explicitly;
+native 29x29 singleset MPS uses RESUME=1 and its stable OUTPUT_DIR. NSTEPS is the
+final target, not an additional number of steps on every restart. Evolution
+histories are retained across restarts. Set REPRO_AUTO_CONTINUE=0 to stop after
+publishing a continuation checkpoint. REPRO_MAX_CONTINUATIONS defaults to 100.
+P3HT and spectral jobs request seven-day allocations by default; the paper
+parameter sets must be assigned enough wall time on the selected hardware.
+
+Surface-hopping plans submit the original independent batch arrays (29x29:
+64 x 16 trajectories; 15x15: 1000 x 1000) and an afterok reducer. To finalize a
+manually submitted array, set SPADE_RUN_ROOT to that array's output directory
+and submit its merge.slurm/finalize.slurm. No solver or batch count is silently
+substituted to obtain faster paper results.
+
+MPI uses the installed matched mpirun/mpi4py pair by default. If a site requires
+Slurm's MPI launcher, set REPRO_MPI_LAUNCHER=srun and optionally SRUN_MPI_TYPE.
+The packaged mpirun defaults to --bind-to none so threaded work is not pinned
+to a single core. REPRO_MPI_ARGS replaces the default launcher arguments. Avoid combining
+an unrelated MPI module with the packaged mpi4py. check --mpi-size is available
+through environment/doctor.py when testing a launcher inside an allocation.
+
+Validation is recorded in validation.csv. It includes clean CPU/GPU environment
+installation, numerical smoke checks, native SPADE runs, checkpoint equivalence,
+MPI/CUDA checks and simulated scheduler transitions. Full paper jobs are large
+production calculations; packaging validation does not assert that those jobs
+have been executed to completion on the user's target cluster.
