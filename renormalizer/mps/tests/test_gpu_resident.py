@@ -127,3 +127,16 @@ def test_gpu_planning_cache_live_arrays(monkeypatch):
     assert wrap.path_cache_info()['paths']['misses']==1
     ref=weakref.ref(a); del expr,a; gc.collect(); assert ref() is None
     wrap.clear_path_cache()
+
+
+def test_degenerate_spectrum_and_nullspace_reference():
+    from renormalizer._core.gpu_qn import GPUQNContext
+    l=(np.arange(8)%2).reshape(-1,1); r=-l; t=np.array([0])
+    ref=svd_qn(np.eye(8,dtype=complex),l,r,t,full_matrices=False)
+    u,s,ql,v,_,qr=GPUQNContext('device').decompose(xp.eye(8,dtype=complex),l,r,t)
+    np.testing.assert_allclose(xp.asnumpy((u*s)@v.T),np.eye(8),atol=1e-12)
+    np.testing.assert_array_equal(ql,ref[2]); np.testing.assert_array_equal(qr,ref[5])
+    q=np.zeros((4,1),int)
+    ref=svd_qn(np.zeros((4,4)),q,q,t,QR=True,system='R',full_matrices=False)
+    out=GPUQNContext('device').decompose(xp.zeros((4,4)),q,q,t,QR=True,system='R')
+    np.testing.assert_array_equal(xp.asnumpy(out[0]),ref[0]); np.testing.assert_array_equal(xp.asnumpy(out[2]),ref[2])

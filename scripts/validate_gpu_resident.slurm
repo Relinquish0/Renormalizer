@@ -21,6 +21,7 @@ $PY -c 'from renormalizer.mps.backend import USE_GPU; assert USE_GPU'
 mkdir -p /org/cuhksz-shuaizhigang/zengjj/renormalizer-cpp-results/resident-tests-${SLURM_JOB_ID}
 cd /org/cuhksz-shuaizhigang/zengjj/renormalizer-cpp-results/resident-tests-${SLURM_JOB_ID}
 srun $PY -m pytest -x -q "$REPO/renormalizer/mps/tests/test_gpu_resident.py"
+srun $PY -m pytest -x -q "$REPO/renormalizer/tn/tests/test_evolve.py" -k 'test_tdvp_ps or test_save_load'
 cd "$REPO"
 if [ "${RENO_VALIDATE_ONLY:-0}" = "1" ]; then exit 0; fi
 srun $PY scripts/benchmark_gpu_resident.py --output /org/cuhksz-shuaizhigang/zengjj/renormalizer-cpp-results/resident-${SLURM_JOB_ID}.json

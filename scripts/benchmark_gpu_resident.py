@@ -17,6 +17,7 @@ from renormalizer.model.model import heisenberg_ops
 from renormalizer.mps.backend import USE_GPU
 from renormalizer._core.gpu_qn import GPUQNContext
 from renormalizer.utils import EvolveConfig,EvolveMethod
+from renormalizer.tn import BasisTree,TTNS,TTNO
 
 
 @contextlib.contextmanager
@@ -50,7 +51,7 @@ def main():
         'commit':os.environ.get('AUDIT_SOURCE_COMMIT'),'device':props['name'].decode(),
         'cupy':cp.__version__,'numpy':np.__version__,'samples':5,'warmups':2,
         'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        'auto_thresholds_complex128':{'qr':32768,'svd':131072},'baseline':'reference sweep + device environments + native CPU QN; GPU planning cache off'},'decompositions':[],'trajectories':[]}
+        'auto_thresholds_complex128':{'qr':32768,'svd':131072},'baseline':'reference sweep + device environments + native CPU QN; GPU planning cache off'},'decompositions':[],'trajectories':[],'ttns':[]}
     args.output.parent.mkdir(parents=True,exist_ok=True)
     def save(): args.output.write_text(json.dumps(result,indent=2))
     for size,sectors in ((32,1),(128,1),(256,1),(512,1),(256,8),(512,8)):
@@ -130,6 +131,30 @@ def main():
         row={'name':'mps_n{}_m{}_q{}'.format(n,bond,qn),'seconds':samples,'median_s':{k:statistics.median(v) for k,v in samples.items()},
              'checks':checks,'routing':details,'transfers':transfers,'memory':memory,'steps':3,'dt':0.01}
         result['trajectories'].append(row); save(); print('trajectory',row['name'],row['median_s'],flush=True)
+    # TTNS retains its existing sweep/storage; isolate the shared CuPy plan cache.
+    os.environ['RENO_GPU_TDVP']='reference'
+    for n,bond in ((12,16),(20,32)):
+        basis=[BasisHalfSpin(i) for i in range(n)]; tree=BasisTree.binary(basis)
+        op=TTNO(tree,heisenberg_ops(n)); initial=TTNS.random(tree,0,bond)
+        initial.evolve_config=EvolveConfig(EvolveMethod.tdvp_ps)
+        def run_ttn():
+            out=initial.copy()
+            for _ in range(3): out=out.evolve(op,0.01)
+            return out
+        samples={m:[] for m in ('off','on')}; outputs={}
+        for mode in samples:
+            os.environ['RENO_OE_PATH_CACHE']='0' if mode=='off' else '1'
+            for _ in range(2): outputs[mode]=run_ttn(); sync()
+        ref=outputs['off'].todense(basis).ravel(); d=outputs['on'].todense(basis).ravel()
+        error=float(np.linalg.norm(d-ref)/np.linalg.norm(ref)); assert error<1e-8,error
+        energy=float(abs(outputs['on'].expectation(op)-outputs['off'].expectation(op))); assert energy<1e-8,energy
+        for repeat in range(5):
+            for mode in (('off','on') if repeat%2==0 else ('on','off')):
+                os.environ['RENO_OE_PATH_CACHE']='0' if mode=='off' else '1'
+                sync(); start=time.perf_counter(); run_ttn(); sync(); samples[mode].append(time.perf_counter()-start)
+        row={'name':'ttns_n{}_m{}'.format(n,bond),'seconds':samples,'median_s':{k:statistics.median(v) for k,v in samples.items()},
+             'relative_dense_state_error':error,'energy_difference':energy,'steps':3,'dt':0.01}
+        result['ttns'].append(row); save(); print('TTNS',row['name'],row['median_s'],flush=True)
     result['complete']=True; save()
 
 
