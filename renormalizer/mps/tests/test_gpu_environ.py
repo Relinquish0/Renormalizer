@@ -2,7 +2,7 @@ import os
 import renormalizer
 import numpy as np
 import pytest
-from renormalizer import BasisHalfSpin,Model,Mps,Mpo
+from renormalizer import BasisHalfSpin,Model,Mps,Mpo,Op
 from renormalizer.model.model import heisenberg_ops
 from renormalizer.mps.backend import USE_GPU,xp
 from renormalizer.mps.lib import Environ
@@ -61,3 +61,24 @@ def test_invalid_storage(monkeypatch):
     state,op=state_and_operator()
     monkeypatch.setenv('RENO_ENV_STORAGE','invalid')
     with pytest.raises(ValueError): Environ(state,op)
+
+
+@pytest.mark.parametrize('method',[EvolveMethod.tdvp_ps,EvolveMethod.tdvp_ps2])
+@pytest.mark.parametrize('storage',['host','device'])
+def test_native_qn_gpu_workflow(monkeypatch,method,storage):
+    from renormalizer._core.qn import qn_native_available
+    if not qn_native_available(): pytest.skip('native QN module required')
+    basis=[BasisHalfSpin(i,sigmaqn=[0,1]) for i in range(8)]; terms=[]
+    for i in range(7):
+        terms.extend([Op('sigma_z sigma_z',[i,i+1],0.25,qn=[0,0]),
+                      Op('sigma_+ sigma_-',[i,i+1],0.5,qn=[-1,1]),
+                      Op('sigma_- sigma_+',[i,i+1],0.5,qn=[1,-1])])
+    model=Model(basis,terms); state=Mps.random(model,4,16); op=Mpo(model)
+    state.evolve_config=EvolveConfig(method)
+    monkeypatch.setenv('RENO_ENV_STORAGE','host'); monkeypatch.setenv('RENO_QN_BACKEND','python')
+    ref=state.copy().evolve(op,0.01)
+    monkeypatch.setenv('RENO_ENV_STORAGE',storage); monkeypatch.setenv('RENO_QN_BACKEND','native')
+    out=state.copy().evolve(op,0.01)
+    np.testing.assert_allclose(out.todense(),ref.todense(),rtol=1e-10,atol=1e-11)
+    assert list(out.bond_dims)==list(ref.bond_dims)
+    assert abs(out.expectation(op)-ref.expectation(op))<1e-10
