@@ -1,10 +1,13 @@
 import opt_einsum as oe
+from collections import namedtuple
 
 from renormalizer.mps.backend import np
 from renormalizer.mps.matrix import asxp
 from renormalizer.mps.oe_contract_wrap import oe_contract, oe_contract_expression
 from renormalizer.tn.node import TreeNodeTensor
 from renormalizer.tn.tree import TTNS, TTNO, TTNEnviron
+
+_ShapeOnly = namedtuple('_ShapeOnly', ['shape'])
 
 
 def hop_expr0(snode: TreeNodeTensor, ttns: TTNS, ttno: TTNO, ttne: TTNEnviron):
@@ -120,7 +123,8 @@ def hop_expr2(snode: TreeNodeTensor, ttns: TTNS, ttno: TTNO, ttne: TTNEnviron):
 def _contract_expression(args, x_shape, x_indices, y_indices):
     # contract_expression in interleaved format
     args_fake = args.copy()
-    args_fake.extend([np.empty(x_shape), x_indices])
+    # The parser only needs shape metadata, not a tensor-sized allocation.
+    args_fake.extend([_ShapeOnly(tuple(x_shape)), x_indices])
     args_fake.append(y_indices)
     indices, tensors = oe.parser.convert_interleaved_input(args_fake)
     args = [asxp(t) for t in tensors[:-1]] + [x_shape]
