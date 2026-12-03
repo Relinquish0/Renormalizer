@@ -63,6 +63,43 @@ The imported build requirement `setuptools>=77` is incompatible with Python 3.8;
 this branch uses `setuptools>=64,<76` and license metadata compatible with it.
 The cloned environment already contains setuptools 75.1.0.
 
+## Setup verification
+
+Verified on Curie on 2026-12-03:
+
+- The original interpreter imports
+  `/curie-home/zengjj/Renormalizer/renormalizer/__init__.py`.
+- The development interpreter imports
+  `/curie-home/zengjj/Renormalizer-cpp/renormalizer/__init__.py`.
+- Each environment's `direct_url.json` independently points to its own checkout.
+- The environment verifier rejects the production interpreter before importing
+  the package when the development prefix is expected.
+- All distributions inherited from production retain their versions. Only the
+  development environment received pytest 6.2.5 and its test dependencies
+  (attrs 25.3.0, iniconfig 2.1.0, pluggy 1.5.0, py 1.11.0, toml 0.10.2).
+- The following CPU selection passed: **53 tests, 7.17 seconds**. It covers
+  backend tolerances, physical basis operators, quantities, and real/complex
+  Krylov propagation. The existing basis tests emit SciPy derivative deprecation
+  warnings. Full-suite, GPU, and distributed validation were not performed.
+
+```bash
+cd /curie-home/zengjj/Renormalizer-cpp
+RENO_NUM_THREADS=1 CUDA_VISIBLE_DEVICES= \
+  /curie-home/zengjj/.conda/envs/renormalizer-cpp/bin/python -m pytest -q \
+  renormalizer/mps/tests/test_backend.py \
+  renormalizer/model/tests/test_basis.py \
+  renormalizer/utils/tests/test_quantity.py \
+  renormalizer/lib/tests/test_krylov.py
+```
+
+The configured Tsinghua pip mirror did not supply pytest during setup. Installing
+the test runner from the official index succeeded:
+
+```bash
+/curie-home/zengjj/.conda/envs/renormalizer-cpp/bin/python \
+  -m pip install --index-url https://pypi.org/simple pytest==6.2.5
+```
+
 ## Local and remote Git workflow
 
 Local direct SSH to GitHub timed out during setup. The local `curie` remote
