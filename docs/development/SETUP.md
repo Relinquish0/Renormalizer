@@ -3,6 +3,13 @@
 Prepared on 2026-12-03. Repository:
 https://github.com/Relinquish0/renormalizer-cpp (private), default branch `cpp-core`.
 
+This file records the original setup. Current native development is on
+`core/native-execution`; see [engine API](NATIVE_ENGINE.md),
+[FMO validation](NATIVE_FMO_RESULTS.md) and [pyTTN review](PYTTN_NATIVE_REVIEW.md).
+The tracked Multiset reference has now been integrated. The verified FMO route
+uses 20 Python startup steps followed by 230 native steps; all-native long-time
+FMO consistency remains an open item. Python remains the default path.
+
 ## Source provenance
 
 The imported `master` and initial `cpp-core` point to
@@ -122,7 +129,7 @@ git switch task/my-change
 git push -u origin task/my-change
 ```
 
-## Next development task
+## Next development task at initial setup (historical)
 
 Perform an architecture and performance audit before implementing kernels.
 Inspect `mps/matrix.py`, `mps/svd_qn.py`, `mps/lib.py`, `mps/hop_expr.py`,
