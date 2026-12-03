@@ -77,6 +77,20 @@ def compare(root, require_all_native=False):
         for mode in reports
         for path in (root / mode / "result.json", root / mode / "trajectory.npz")
     }
+    tensor_comparison = dict(identical_sites=0, maximum_entry_error=0.0,
+                             matching_bond_labels=True, matching_shapes=True)
+    with np.load(root/'python'/'final.npz') as a, np.load(root/'native'/'final.npz') as b:
+        nsites=int(a['nsites'])
+        if nsites != int(b['nsites']):
+            raise ValueError('Final state site count differs')
+        for i in range(nsites):
+            x,y=a['mt_%d'%i],b['mt_%d'%i]
+            if x.shape!=y.shape:
+                tensor_comparison['matching_shapes']=False
+                continue
+            tensor_comparison['identical_sites']+=int(np.array_equal(x,y))
+            tensor_comparison['maximum_entry_error']=max(tensor_comparison['maximum_entry_error'],float(np.max(np.abs(x-y))))
+        tensor_comparison['matching_bond_labels']=all(np.array_equal(a['subqn_%d'%i],b['subqn_%d'%i]) for i in range(nsites+1))
     summary = dict(
         complete=True,
         numerical_passed=not failures,
@@ -93,6 +107,7 @@ def compare(root, require_all_native=False):
         full_workload_speedup=timing["python"]["full_workload_seconds"]
         / timing["native"]["full_workload_seconds"],
         trajectory_errors=errors,
+        final_tensor_comparison=tensor_comparison,
         final_state_qr_difference=state_error,
         state_difference_atol=1e-6,
         hermiticity_witness=native["mpo_hermiticity_witness"],
