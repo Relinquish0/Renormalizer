@@ -57,6 +57,7 @@ report = dict(
     reference_startup_steps=args.reference_startup_steps,
     executed_reference_steps=0,
     executed_native_steps=0,
+    arithmetic=os.environ.get('RENO_NATIVE_ARITHMETIC','standard') if args.mode=='native' else 'python',
     source=renormalizer.__file__,
     gpu=properties["name"].decode(),
     source_commit=subprocess.check_output(
@@ -111,9 +112,18 @@ class TimedDynamics(OriginalDynamics):
         self.native = NativeMps.from_python(self.latest_mps, self.mpo, 0)
         self.native.context.synchronize()
         report["native_import_seconds"] = time.perf_counter() - start
+        report['reference_plan_count'] = getattr(self.native,'reference_plan_count',0)
+        report['reference_arithmetic_flags'] = self.native.context.reference_flags
         report["native_binary_sha256"] = hashlib.sha256(
             Path(engine.native.__file__).read_bytes()
         ).hexdigest()
+        # A benchmark step must not silently return to Python TDVP after handoff.
+        def forbidden_python_evolution(*a, **kw):
+            raise RuntimeError('Python TDVP/Krylov called during the native benchmark phase')
+        import renormalizer.mps.mps as mps_module
+        Mps.evolve = forbidden_python_evolution
+        mps_module.expm_krylov = forbidden_python_evolution
+        report['python_evolution_guard'] = True
 
     def init_mps(self):
         state = super().init_mps()

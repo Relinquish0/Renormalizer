@@ -1,5 +1,7 @@
 #include "core.hpp"
+#include <algorithm>
 #include <cstring>
+#include <tuple>
 #include <pybind11/complex.h>
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
@@ -162,7 +164,30 @@ PYBIND11_MODULE(_engine, m) {
             std::vector<std::tuple<int,int,Shape,Shape,Shape>> definitions){
         std::lock_guard<std::recursive_mutex> lock(context->mutex);
         std::vector<ReferenceStep> steps;
-        for(auto& x:definitions)steps.push_back({std::get<0>(x),std::get<1>(x),std::get<2>(x),std::get<3>(x),std::get<4>(x)});
+        auto current=shapes;
+        for(auto& shape:current)product(shape);
+        for(auto& x:definitions){
+            ReferenceStep step{std::get<0>(x),std::get<1>(x),std::get<2>(x),std::get<3>(x),std::get<4>(x)};
+            if(step.left<0||step.right<0||step.left==step.right||size_t(step.left)>=current.size()||size_t(step.right)>=current.size())
+                throw py::value_error("invalid reference operand indices");
+            const auto& a=current[step.left];const auto& b=current[step.right];
+            if(step.left_axes.size()!=step.right_axes.size())throw py::value_error("reference axes mismatch");
+            std::vector<bool> la(a.size()),rb(b.size());Shape natural,out;
+            for(size_t i=0;i<step.left_axes.size();++i){
+                auto l=step.left_axes[i],r=step.right_axes[i];
+                if(l<0||r<0||size_t(l)>=a.size()||size_t(r)>=b.size()||la[l]||rb[r]||a[l]!=b[r])
+                    throw py::value_error("invalid reference contraction axes");
+                la[l]=rb[r]=true;
+            }
+            for(size_t i=0;i<a.size();++i)if(!la[i])natural.push_back(a[i]);
+            for(size_t i=0;i<b.size();++i)if(!rb[i])natural.push_back(b[i]);
+            if(step.permutation.size()!=natural.size())throw py::value_error("invalid reference output rank");
+            std::vector<bool> used(natural.size());
+            for(auto i:step.permutation){if(i<0||size_t(i)>=natural.size()||used[i])throw py::value_error("invalid reference permutation");used[i]=true;out.push_back(natural[i]);}
+            current.erase(current.begin()+std::max(step.left,step.right));current.erase(current.begin()+std::min(step.left,step.right));current.push_back(out);
+            steps.push_back(step);
+        }
+        if(current.size()!=1)throw py::value_error("incomplete reference contraction plan");
         context->reference_plans[{equation,shapes}]=steps;
     });
     m.def("_reference_weight_product",&reference_weight_product);

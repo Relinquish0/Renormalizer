@@ -35,6 +35,8 @@ def configure_reference_arithmetic(context, flags=127):
     import cupy as cp
     from cupy.cuda import cub
     from cupy._core import _accelerator
+    if context.device < 0 or str(cp.cuda.Device(context.device).compute_capability) != '70':
+        raise NotImplementedError('reference arithmetic is currently validated for V100 (sm70)')
     if cp.__version__ != '12.3.0' or np.__version__ != '1.24.3':
         raise NotImplementedError('reference arithmetic currently validates CuPy 12.3.0 / NumPy 1.24.3')
     if _accelerator.get_routine_accelerators() != [1] or _accelerator.get_reduction_accelerators() != [1]:
@@ -134,6 +136,8 @@ class NativeMps:
             out.coeff = self.coeff
             out.physical_shapes = self.physical_shapes
             out.state = self.state.clone()
+            if hasattr(self,'reference_plan_count'):
+                out.reference_plan_count = self.reference_plan_count
         return out
 
     def step(self, dt):

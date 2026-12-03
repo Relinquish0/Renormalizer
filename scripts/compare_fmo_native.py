@@ -7,11 +7,17 @@ from pathlib import Path
 import numpy as np
 
 
-def compare(root):
+def compare(root, require_all_native=False):
     reports = {
         mode: json.loads((root / mode / "result.json").read_text()) for mode in ("python", "native")
     }
     reference, native = reports["python"], reports["native"]
+    all_native = (native.get('reference_startup_steps') == 0
+                  and native.get('executed_reference_steps') == 0
+                  and native.get('executed_native_steps') == 250
+                  and native.get('python_evolution_guard') is True)
+    if require_all_native and not all_native:
+        raise ValueError('Full-native acceptance requires 250 native steps, zero Python steps, and the Python evolution guard')
     for key in ("chi", "steps", "dt", "sites", "example_sha256", "initial_sha256", "gpu"):
         if reference[key] != native[key]:
             raise ValueError("Benchmark conditions differ: " + key)
@@ -74,6 +80,7 @@ def compare(root):
     summary = dict(
         complete=True,
         numerical_passed=not failures,
+        all_native_execution=all_native,
         failures=failures,
         native_reference_startup_steps=native.get("reference_startup_steps", 0),
         executed_native_steps=native.get("executed_native_steps", native["steps"]),
@@ -100,5 +107,6 @@ def compare(root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument('--require-all-native', action='store_true')
     args = parser.parse_args()
-    raise SystemExit(0 if compare(args.directory) else 1)
+    raise SystemExit(0 if compare(args.directory,args.require_all_native) else 1)

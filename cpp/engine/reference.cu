@@ -124,6 +124,9 @@ void reference_divide(Tensor &out,const Tensor &a,double divisor) {
 }
 void reference_residual(Tensor &w,const Tensor &q,double alpha,const Tensor *previous,double beta) {
     valid(w);valid(q);if(previous)valid(*previous);
+    if(w.shape!=q.shape || w.context()!=q.context() || (previous && (previous->shape!=w.shape || previous->context()!=w.context())))
+        throw std::invalid_argument("reference residual shape/context mismatch");
+    if(!w.size())return;
     auto c=w.context(); std::lock_guard<std::recursive_mutex> lock(c->mutex); DeviceGuard guard(c->device);
     Tensor current(c,w.shape,DType::c128), prev(c,w.shape,DType::c128), sum(c,w.shape,DType::c128);
     multiply_vector<<<blocks(w.size()),256,0,c->stream>>>((const C*)q.data(),(C*)current.data(),w.size(),C(alpha));
@@ -134,6 +137,10 @@ void reference_residual(Tensor &w,const Tensor &q,double alpha,const Tensor *pre
 }
 Tensor reference_project(const Tensor &first,size_t count,const std::vector<Complex>& coefficients) {
     valid(first);auto c=first.context(); std::lock_guard<std::recursive_mutex> lock(c->mutex); DeviceGuard guard(c->device);
+    if(count!=coefficients.size()||!count||!first.size()||first.size()>INT32_MAX||count>INT32_MAX ||
+       first.offset>first.storage->bytes/itemsize(first.dtype) ||
+       count>(first.storage->bytes/itemsize(first.dtype)-first.offset)/first.size())
+        throw std::invalid_argument("invalid reference basis workspace");
     Tensor out(c,first.shape,DType::c128), weights(c,{int64_t(count)},DType::c128);
     weights.copy_from_host(coefficients.data());
     Complex one=1,zero=0;int n=int(first.size()), k=int(count);
@@ -143,6 +150,7 @@ Tensor reference_project(const Tensor &first,size_t count,const std::vector<Comp
 }
 std::vector<Complex> reference_weight_product(const std::vector<double>& z,const std::vector<Complex>& x) {
     if(!runtime.gemv)throw std::runtime_error("reference NumPy BLAS is not configured");
+    if(x.empty() || z.size()/x.size()!=x.size() || z.size()%x.size())throw std::invalid_argument("reference weight matrix shape");
     int64_t n=x.size();std::vector<Complex> a(z.size()),out(n);Complex one=1,zero=0;
     // NumPy's mixed real-matrix/complex-vector matmul casts the matrix into
     // C-order complex storage before GEMV, even when the real input is F-order.
@@ -150,7 +158,7 @@ std::vector<Complex> reference_weight_product(const std::vector<double>& z,const
     runtime.gemv(101,111,n,n,&one,a.data(),n,x.data(),1,&zero,out.data(),1);
     return out;
 }
-Complex reference_exp(Complex z) {auto out=runtime.exp({z.real(),z.imag()});return {out.real,out.imag};}
+Complex reference_exp(Complex z) {if(!runtime.exp)throw std::runtime_error("reference NumPy math is not configured");auto out=runtime.exp({z.real(),z.imag()});return {out.real,out.imag};}
 Tensor reference_conjugate(const Tensor&a) {
     if(a.dtype!=DType::c128 || a.context()->device<0 || !runtime.reduce)throw std::invalid_argument("reference conjugate context/dtype");
     auto out=reference_clone_layout(a);auto c=a.context();
