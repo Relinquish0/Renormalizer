@@ -95,11 +95,13 @@ class TimedDynamics(OriginalDynamics):
             if args.initial.exists():
                 raise FileExistsError("Use a new output directory; baseline checkpoint already exists")
             state.dump(str(args.initial))
-        else:
-            state = Mps.load(self.model, str(args.initial))
-            state.qn = [np.asarray(q, dtype=int) for q in state.qn]
-            state.evolve_config = self.evolve_config
-            state.compress_config = self.compress_config
+        # Both routes reload: NPZ preserves values, but a noncontiguous original
+        # tensor may acquire a new layout on load. Match that boundary as well.
+        state = Mps.load(self.model, str(args.initial))
+        state.qn = [np.asarray(q, dtype=int) for q in state.qn]
+        state.evolve_config = self.evolve_config
+        state.compress_config = self.compress_config
+        report["initial_reloaded"] = True
         report["initial_sha256"] = hashlib.sha256(args.initial.read_bytes()).hexdigest()
         return state
 

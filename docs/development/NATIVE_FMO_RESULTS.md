@@ -8,7 +8,7 @@
 
 - 原始 `example/fmo.py`，仅将 chi 从 32 改为 64；35 个声子模式/分子，252 个 MPS site。
 - dt=160，总时间=40000；原始耦合矩阵、初态扩维、Krylov 容差及观测/输出均保留。
-- 两条路径读取同一冻结初态；SHA256：`22f2c5444718f68f2f6af7854990db4e9e4bf8a18a023b67de089ddc9797f2d1`。
+- 两条路径使用数值相同的初态；Python 写出冻结文件后继续使用内存态，native 从文件载入。文件 SHA256：`22f2c5444718f68f2f6af7854990db4e9e4bf8a18a023b67de089ddc9797f2d1`。此轮未强制两条路径的原始 strides 相同；后续实验改为两条路径都重新载入，排除这一混杂因素。
 - 原 Python：独立检出 `875c181d496e6c30dd943562b1d26787e5961181`。
 - 被测 native wrapper：`4a017cb200beb73eccd768412a39ebe0a495315a`；C++ 数值实现对应 `59ed01f`（后者到前者只增加 C++ 来源注释及 Python 边界检查/模板存储优化）。
 - FP64/complex128，CPU 线程数 1，CuPy 12.3.0、NumPy 1.24.3、SciPy 1.10.1、CUDA toolkit 12.4.1。
