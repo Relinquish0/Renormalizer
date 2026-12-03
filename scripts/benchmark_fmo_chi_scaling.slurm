@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=reno-fmo-chi32-128
 #SBATCH --account=cuhksz-shuaizhigang
-#SBATCH --partition=4V100,8V100V0,16V100
+#SBATCH --partition=4V100,8V100V0
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --gpus-per-node=1
