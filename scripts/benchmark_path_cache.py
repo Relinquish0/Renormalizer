@@ -14,7 +14,9 @@ import renormalizer
 import numpy as np
 import mkl
 from renormalizer import BasisHalfSpin, Model, Mps, Mpo
+from renormalizer.model import Phonon, Mol, HolsteinModel
 from renormalizer.model.model import heisenberg_ops
+from renormalizer.utils import Quantity
 from renormalizer.tn import BasisTree, TTNS, TTNO
 from renormalizer.utils import EvolveConfig,EvolveMethod
 from renormalizer.mps.oe_contract_wrap import clear_path_cache,path_cache_info
@@ -34,11 +36,17 @@ def main():
         'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         'warmups':2,'samples':9,'native_environment':False},'cases':[]}
     args.output.parent.mkdir(parents=True,exist_ok=True)
-    for n,m in ((8,16),(12,16)):
-        basis=[BasisHalfSpin(i) for i in range(n)]
-        terms=heisenberg_ops(n); model=Model(basis,terms)
+    for label,n,m,qn in (('n8',8,16,0),('n12',12,16,0),('holstein3',3,5,1)):
+        if label=='holstein3':
+            ph=Phonon.simple_phonon(Quantity(1),Quantity(1),2)
+            mol=Mol(Quantity(0),[ph])
+            model=HolsteinModel([mol]*n,Quantity(1),3)
+            basis,terms=model.basis,model.ham_terms
+        else:
+            basis=[BasisHalfSpin(i) for i in range(n)]
+            terms=heisenberg_ops(n); model=Model(basis,terms)
         mpo=Mpo(model); tree=BasisTree.binary(basis); ttno=TTNO(tree,terms)
-        states=[('mps',Mps.random(model,0,m),mpo),('ttns',TTNS.random(tree,0,m),ttno)]
+        states=[('mps',Mps.random(model,qn,m),mpo),('ttns',TTNS.random(tree,qn,m),ttno)]
         for kind,state,op in states:
             for steps in (1,5):
                 state.evolve_config=EvolveConfig(EvolveMethod.tdvp_ps)
@@ -78,10 +86,10 @@ def main():
                     infos[mode]={'before':before,'after':after}
                     out=io.StringIO(); pstats.Stats(p,stream=out).strip_dirs().sort_stats('cumulative').print_stats(22)
                     profiles[mode]=out.getvalue()
-                row={'name':'{}_n{}_steps{}'.format(kind,n,steps),'seconds':samples,
+                row={'name':'{}_{}_steps{}'.format(kind,label,steps),'seconds':samples,
                      'median_s':{k:statistics.median(v) for k,v in samples.items()},
                      'errors':errors,'cache':infos,'profiles':profiles,
-                     'details':{'n':n,'m':m,'dt':0.01,'steps':steps,'includes_copy':True,'method':'tdvp_ps'}}
+                     'details':{'n':n,'m':m,'qntot':qn,'model':label,'dt':0.01,'steps':steps,'includes_copy':True,'method':'tdvp_ps'}}
                 result['cases'].append(row)
                 args.output.write_text(json.dumps(result,indent=2))
                 print(row['name'],row['median_s'],flush=True)

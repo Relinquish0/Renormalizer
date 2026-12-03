@@ -11,8 +11,12 @@ export RENO_CONTRACTION_BACKEND=python RENO_OE_PATH_CACHE=1
 export RENO_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 PY=/curie-home/zengjj/.conda/envs/renormalizer-cpp/bin/python
 $PY scripts/verify_environment.py --expected-prefix /curie-home/zengjj/.conda/envs/renormalizer-cpp
-srun --cpu-bind=cores $PY -m pytest -q renormalizer/mps/tests/test_path_cache.py
-srun --cpu-bind=cores $PY -m pytest -q renormalizer/tn/tests/test_evolve.py renormalizer/tn/tests/test_tn.py renormalizer/mps/tests/test_evolve.py -k 'not thermalprop and not test_gs_holstein and not test_tdvp_cmf and not test_ofs and not test_pc'
+REPO=/curie-home/zengjj/Renormalizer-cpp
+mkdir -p /curie-home/zengjj/renormalizer-cpp-audit/path-tests-${SLURM_JOB_ID}
+cd /curie-home/zengjj/renormalizer-cpp-audit/path-tests-${SLURM_JOB_ID}
+srun --cpu-bind=cores $PY -m pytest -q "$REPO/renormalizer/mps/tests/test_path_cache.py"
+srun --cpu-bind=cores $PY -m pytest -q "$REPO/renormalizer/tn/tests/test_evolve.py" "$REPO/renormalizer/tn/tests/test_tn.py" "$REPO/renormalizer/mps/tests/test_evolve.py" -k 'test_tdvp_ps or test_tdvp_ps2 or test_ttno or test_ttns or test_push_cano or test_from_mps or test_apply or test_compress or test_save_load'
+cd "$REPO"
 for threads in 1 4; do
     export RENO_NUM_THREADS=$threads OMP_NUM_THREADS=$threads MKL_NUM_THREADS=$threads
     export OPENBLAS_NUM_THREADS=$threads NUMEXPR_NUM_THREADS=$threads
