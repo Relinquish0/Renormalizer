@@ -17,6 +17,6 @@ Implementation checkpoints:
 2. Implemented/tested on small systems: native local operator and Krylov.
 3. Implemented/tested on small systems: native MPS/MpDm sweep and Python boundary; QN, real/imaginary time, rollback.
 4. Implemented/tested: Multiset reference integration and shared native coupled local execution on 1/2 GPUs. Tree traversal remains Python.
-5. Full FMO run completed, **numerical acceptance failed**; speed alone is not acceptance. See NATIVE_FMO_RESULTS.md. Diagnosis in progress; task is not fully accepted.
+5. Complete FMO reference/compatibility comparison passed: 20 Python startup steps + 230 native steps, 1.618x full-workload speedup, final state difference 4.82e-10. The early all-native 250-step run failed; fully native FMO acceptance remains outstanding. See NATIVE_FMO_RESULTS.md.
 
 Existing scientific checkouts/environments on Curie and SAI remain reference resources.

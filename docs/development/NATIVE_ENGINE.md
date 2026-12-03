@@ -122,6 +122,14 @@ the two explicitly dual-device tests.
 Multiset behavior in the isolated Curie environment. The existing CPU PS/PS2,
 Krylov and planning-cache suite remains in `validate_resident_cpu.slurm`.
 
+Recorded checks: SAI job 3208914 passed 45 native tests, 11 Multiset reference
+tests, 11 native Multiset tests and the 3-test dual-device reference subset.
+Job 3211425 additionally verified snapshot canonical-center/direction metadata.
+Curie jobs 444366 and 444369 passed the 59-test existing CPU regression selection
+and the 14-test fallback/Multiset selection respectively. This is a targeted
+validation set, not a claim that every repository test or every TDVP method
+has migrated to C++.
+
 `scripts/benchmark_fmo_native.slurm` compares the isolated Python baseline at
 `875c181d496e6c30dd943562b1d26787e5961181` with the native engine on the same
 allocated V100. The harness executes the original `example/fmo.py`, changing
@@ -139,7 +147,9 @@ against the original example's behavior under its original Lanczos assumptions,
 not a validation that the example Hamiltonian is Hermitian. Separate Hermitian
 models test the native numerical implementation.
 
-The first full FMO test did not pass long-trajectory numerical acceptance;
-see [measurements and diagnosis](NATIVE_FMO_RESULTS.md). The
+The first all-native FMO test did not pass long-trajectory numerical acceptance.
+The explicit compatibility configuration (`FMO_NATIVE_STARTUP=20`, then 230
+native steps) passed the full 250-step comparison; see
+[measurements and diagnosis](NATIVE_FMO_RESULTS.md). The
 [pyTTN source review](PYTTN_NATIVE_REVIEW.md) distinguishes transferable
 storage/execution patterns from changes to the numerical algorithm.
