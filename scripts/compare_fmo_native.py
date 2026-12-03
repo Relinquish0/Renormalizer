@@ -12,12 +12,16 @@ def compare(root, require_all_native=False):
         mode: json.loads((root / mode / "result.json").read_text()) for mode in ("python", "native")
     }
     reference, native = reports["python"], reports["native"]
-    all_native = (native.get('reference_startup_steps') == 0
-                  and native.get('executed_reference_steps') == 0
-                  and native.get('executed_native_steps') == 250
-                  and native.get('python_evolution_guard') is True)
+    all_native = (
+        native.get("reference_startup_steps") == 0
+        and native.get("executed_reference_steps") == 0
+        and native.get("executed_native_steps") == 250
+        and native.get("python_evolution_guard") is True
+    )
     if require_all_native and not all_native:
-        raise ValueError('Full-native acceptance requires 250 native steps, zero Python steps, and the Python evolution guard')
+        raise ValueError(
+            "Full-native acceptance requires 250 native steps, zero Python steps, and the Python evolution guard"
+        )
     for key in ("chi", "steps", "dt", "sites", "example_sha256", "initial_sha256", "gpu"):
         if reference[key] != native[key]:
             raise ValueError("Benchmark conditions differ: " + key)
@@ -77,20 +81,25 @@ def compare(root, require_all_native=False):
         for mode in reports
         for path in (root / mode / "result.json", root / mode / "trajectory.npz")
     }
-    tensor_comparison = dict(identical_sites=0, maximum_entry_error=0.0,
-                             matching_bond_labels=True, matching_shapes=True)
-    with np.load(root/'python'/'final.npz') as a, np.load(root/'native'/'final.npz') as b:
-        nsites=int(a['nsites'])
-        if nsites != int(b['nsites']):
-            raise ValueError('Final state site count differs')
+    tensor_comparison = dict(
+        identical_sites=0, maximum_entry_error=0.0, matching_bond_labels=True, matching_shapes=True
+    )
+    with np.load(root / "python" / "final.npz") as a, np.load(root / "native" / "final.npz") as b:
+        nsites = int(a["nsites"])
+        if nsites != int(b["nsites"]):
+            raise ValueError("Final state site count differs")
         for i in range(nsites):
-            x,y=a['mt_%d'%i],b['mt_%d'%i]
-            if x.shape!=y.shape:
-                tensor_comparison['matching_shapes']=False
+            x, y = a["mt_%d" % i], b["mt_%d" % i]
+            if x.shape != y.shape:
+                tensor_comparison["matching_shapes"] = False
                 continue
-            tensor_comparison['identical_sites']+=int(np.array_equal(x,y))
-            tensor_comparison['maximum_entry_error']=max(tensor_comparison['maximum_entry_error'],float(np.max(np.abs(x-y))))
-        tensor_comparison['matching_bond_labels']=all(np.array_equal(a['subqn_%d'%i],b['subqn_%d'%i]) for i in range(nsites+1))
+            tensor_comparison["identical_sites"] += int(np.array_equal(x, y))
+            tensor_comparison["maximum_entry_error"] = max(
+                tensor_comparison["maximum_entry_error"], float(np.max(np.abs(x - y)))
+            )
+        tensor_comparison["matching_bond_labels"] = all(
+            np.array_equal(a["subqn_%d" % i], b["subqn_%d" % i]) for i in range(nsites + 1)
+        )
     summary = dict(
         complete=True,
         numerical_passed=not failures,
@@ -122,6 +131,6 @@ def compare(root, require_all_native=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    parser.add_argument('--require-all-native', action='store_true')
+    parser.add_argument("--require-all-native", action="store_true")
     args = parser.parse_args()
-    raise SystemExit(0 if compare(args.directory,args.require_all_native) else 1)
+    raise SystemExit(0 if compare(args.directory, args.require_all_native) else 1)

@@ -13,7 +13,8 @@ namespace reno {
 extern "C" {
 void dstemr_(const char *, const char *, const int *, double *, double *, const double *,
              const double *, const int *, const int *, int *, double *, double *, const int *,
-             const int *, int *, int *, double *, const int *, int *, const int *, int *, size_t, size_t);
+             const int *, int *, int *, double *, const int *, int *, const int *, int *, size_t,
+             size_t);
 void zgeqrf_(const int *, const int *, Complex *, const int *, Complex *, Complex *, const int *,
              int *);
 void zungqr_(const int *, const int *, const int *, Complex *, const int *, const Complex *,
@@ -63,16 +64,20 @@ BlockSparseTensor BlockSparseTensor::from_dense(const Tensor &a, std::vector<Cha
         throw std::invalid_argument("block metadata rank mismatch");
     BlockSparseTensor out;
     out.shape = a.shape;
-    if((a.context()->reference_flags & 64) && !a.contiguous()) {
+    if ((a.context()->reference_flags & 64) && !a.contiguous()) {
         // Match the CPU Matrix -> CuPy boundary: preserve genuinely F-order
         // arrays, but materialize arbitrary NumPy views in C order.
-        bool fortran=true;int64_t stride=1;Shape canonical(a.shape.size());
-        for(size_t i=0;i<a.shape.size();++i){
-            canonical[i]=stride;
-            if(a.shape[i]>1 && a.strides[i]!=stride)fortran=false;
-            stride*=a.shape[i];
+        bool fortran = true;
+        int64_t stride = 1;
+        Shape canonical(a.shape.size());
+        for (size_t i = 0; i < a.shape.size(); ++i) {
+            canonical[i] = stride;
+            if (a.shape[i] > 1 && a.strides[i] != stride)
+                fortran = false;
+            stride *= a.shape[i];
         }
-        if(fortran)out.preferred_strides=canonical;
+        if (fortran)
+            out.preferred_strides = canonical;
     }
     out.axes = labels;
     out.flows = signs;
@@ -116,7 +121,8 @@ BlockSparseTensor BlockSparseTensor::from_dense(const Tensor &a, std::vector<Cha
 }
 Tensor BlockSparseTensor::dense() const {
     Tensor out(context, shape, dtype, true);
-    if(!preferred_strides.empty())out.strides=preferred_strides;
+    if (!preferred_strides.empty())
+        out.strides = preferred_strides;
     for (auto &b : blocks)
         scatter(out, b.values, b.indices);
     return out;
@@ -196,16 +202,19 @@ BlockSparseTensor BlockSparseTensor::contract(const BlockSparseTensor &b, Shape 
         }
     return out;
 }
-LocalOperator::LocalOperator(Tensor l,Tensor r,Tensor w):bond(!w.storage) {
-    if(l.context()->reference_flags & 64) {
-        reference=reference_local_operator(l,r,w);
+LocalOperator::LocalOperator(Tensor l, Tensor r, Tensor w) : bond(!w.storage) {
+    if (l.context()->reference_flags & 64) {
+        reference = reference_local_operator(l, r, w);
     } else {
-        left=l;right=r.transpose({1,2,0}).packed();
-        if(!bond)mpo=w.transpose({0,2,1,3}).packed();
+        left = l;
+        right = r.transpose({1, 2, 0}).packed();
+        if (!bond)
+            mpo = w.transpose({0, 2, 1, 3}).packed();
     }
 }
 Tensor LocalOperator::apply(const Tensor &x) const {
-    if(reference)return reference->apply(x);
+    if (reference)
+        return reference->apply(x);
     if (bond) {
         if (x.shape.size() != 2)
             throw std::invalid_argument("bond operator expects matrix");
@@ -285,33 +294,34 @@ Tensor GraphOperator::apply(const Tensor &x) const {
     return values[0].transpose(output_permutation).packed();
 }
 std::vector<Complex> exponential_coefficients(const std::vector<double> &alpha,
-                                                     const std::vector<double> &beta, double norm,
-                                                     Complex dt, bool reference) {
+                                              const std::vector<double> &beta, double norm,
+                                              Complex dt, bool reference) {
     int n = int(alpha.size()), info = 0, ld = n, count = 0, il = 0, iu = 0, tryrac = 1;
     auto d = alpha;
     // Match SciPy 1.10 eigh_tridiagonal(select='a', lapack_driver='auto').
-    int lwork = std::max(1, 18*n), liwork = std::max(1, 10*n);
+    int lwork = std::max(1, 18 * n), liwork = std::max(1, 10 * n);
     std::vector<double> e(n), eigenvalues(n), z(size_t(n) * n), work(lwork);
-    std::vector<int> isuppz(2*n), iwork(liwork);
+    std::vector<int> isuppz(2 * n), iwork(liwork);
     for (int i = 0; i < n - 1; ++i)
         e[i] = beta[i];
     char job = 'V', range = 'A';
     double vl = 0, vu = 0;
-    dstemr_(&job, &range, &n, d.data(), e.data(), &vl, &vu, &il, &iu, &count,
-            eigenvalues.data(), z.data(), &ld, &n, isuppz.data(), &tryrac,
-            work.data(), &lwork, iwork.data(), &liwork, &info, 1, 1);
+    dstemr_(&job, &range, &n, d.data(), e.data(), &vl, &vu, &il, &iu, &count, eigenvalues.data(),
+            z.data(), &ld, &n, isuppz.data(), &tryrac, work.data(), &lwork, iwork.data(), &liwork,
+            &info, 1, 1);
     if (info || count != n)
         throw std::runtime_error("tridiagonal eigensolver failed: " + std::to_string(info));
     std::vector<Complex> weights(n);
     if (reference) {
         std::vector<Complex> projected(n);
-        for(int col=0; col<n; ++col)
-            projected[col] = (norm * reference_exp(dt * eigenvalues[col])) * z[col*n];
+        for (int col = 0; col < n; ++col)
+            projected[col] = (norm * reference_exp(dt * eigenvalues[col])) * z[col * n];
         return reference_weight_product(z, projected);
     }
     for (int row = 0; row < n; ++row)
         for (int col = 0; col < n; ++col)
-            weights[row] += z[row + col * n] * (norm * std::exp(dt * eigenvalues[col]) * z[col * n]);
+            weights[row] +=
+                z[row + col * n] * (norm * std::exp(dt * eigenvalues[col]) * z[col * n]);
     return weights;
 }
 static Tensor basis_row(const Tensor &workspace, size_t row, const Shape &shape) {
@@ -334,28 +344,33 @@ KrylovResult krylov(const Operator &op, const Tensor &input, Complex dt, int blo
     size_t capacity = block_size;
     Tensor workspace(input.context(), {int64_t(capacity), int64_t(input.size())}, input.dtype);
     basis.push_back(basis_row(workspace, 0, input.shape));
-    if(input.context()->reference_flags & 4) reference_divide(basis[0], input.packed(), norm);
-    else assign_scaled(basis[0], input, 1 / norm);
+    if (input.context()->reference_flags & 4)
+        reference_divide(basis[0], input.packed(), norm);
+    else
+        assign_scaled(basis[0], input, 1 / norm);
     std::vector<double> alpha, beta;
     Tensor previous;
     for (size_t j = 0; j < input.size(); ++j) {
         Tensor w = op.apply(basis[j]);
-        if(input.context()->reference_flags & 64)w=w.packed();
+        if (input.context()->reference_flags & 64)
+            w = w.packed();
         double a = w.dot(basis[j]).real();
         if (!std::isfinite(a))
             throw std::runtime_error("nonfinite Krylov alpha");
         alpha.push_back(a);
         auto result = [&]() {
-            return project(basis, exponential_coefficients(alpha, beta, norm, dt,
-                           bool(input.context()->reference_flags & 32)));
+            return project(basis,
+                           exponential_coefficients(alpha, beta, norm, dt,
+                                                    bool(input.context()->reference_flags & 32)));
         };
         if (j == input.size() - 1)
             return {result(), int(j + 1)};
-        if(input.context()->reference_flags & 8)
-            reference_residual(w,basis[j],a,j?&basis[j-1]:nullptr,j?beta[j-1]:0);
+        if (input.context()->reference_flags & 8)
+            reference_residual(w, basis[j], a, j ? &basis[j - 1] : nullptr, j ? beta[j - 1] : 0);
         else {
             w.axpy(-a, basis[j]);
-            if (j) w.axpy(-beta[j - 1], basis[j - 1]);
+            if (j)
+                w.axpy(-beta[j - 1], basis[j - 1]);
         }
         double b = w.norm();
         if (!std::isfinite(b))
@@ -382,8 +397,10 @@ KrylovResult krylov(const Operator &op, const Tensor &input, Complex dt, int blo
                 basis[i] = basis_row(workspace, i, input.shape);
         }
         basis.push_back(basis_row(workspace, j + 1, input.shape));
-        if(input.context()->reference_flags & 4) reference_divide(basis.back(),w,b);
-        else assign_scaled(basis.back(), w, 1 / b);
+        if (input.context()->reference_flags & 4)
+            reference_divide(basis.back(), w, b);
+        else
+            assign_scaled(basis.back(), w, 1 / b);
     }
     throw std::runtime_error("Krylov did not terminate");
 }
@@ -493,15 +510,15 @@ QRResult qn_qr(const Tensor &a, const Charges &left, const Charges &right, const
 }
 Tensor environment(const Tensor &e, const Tensor &state, const Tensor &w, bool left) {
     auto bra = state.conjugate();
-    if(state.context()->reference_flags & 64) {
-        if(left) {
-            auto a=reference_einsum("abc,adf->bcdf",{e,bra});
-            auto b=reference_einsum("bcdf,bdeg->cfeg",{a,w});
-            return reference_einsum("cfeg,ceh->fgh",{b,state}).packed();
+    if (state.context()->reference_flags & 64) {
+        if (left) {
+            auto a = reference_einsum("abc,adf->bcdf", {e, bra});
+            auto b = reference_einsum("bcdf,bdeg->cfeg", {a, w});
+            return reference_einsum("cfeg,ceh->fgh", {b, state}).packed();
         }
-        auto a=reference_einsum("fda,abc->fdbc",{bra,e});
-        auto b=reference_einsum("fdbc,gdeb->fcge",{a,w});
-        return reference_einsum("fcge,hec->fgh",{b,state}).packed();
+        auto a = reference_einsum("fda,abc->fdbc", {bra, e});
+        auto b = reference_einsum("fdbc,gdeb->fcge", {a, w});
+        return reference_einsum("fcge,hec->fgh", {b, state}).packed();
     }
     if (left) {
         auto a = contract(e, bra, {0}, {0});
@@ -539,7 +556,8 @@ MpsEngine::MpsEngine(std::vector<Tensor> values, std::vector<Tensor> operators,
         set_site(i, values[i]);
         if (!allclose(values[i], sites[i].dense(), 0, 0))
             throw std::invalid_argument("initial MPS contains forbidden QN entries");
-        mpo.push_back((context->reference_flags & 64)?reference_clone_layout(operators[i]):operators[i].clone());
+        mpo.push_back((context->reference_flags & 64) ? reference_clone_layout(operators[i])
+                                                      : operators[i].clone());
     }
 }
 void MpsEngine::set_site(size_t i, const Tensor &value) {

@@ -17,7 +17,10 @@ using Charge = std::vector<int64_t>;
 using Charges = std::vector<Charge>;
 using Complex = std::complex<double>;
 enum class DType { f32, f64, c64, c128 };
-struct ReferenceStep { int left, right; Shape left_axes, right_axes, permutation; };
+struct ReferenceStep {
+    int left, right;
+    Shape left_axes, right_axes, permutation;
+};
 size_t itemsize(DType);
 size_t product(const Shape &);
 void check(cudaError_t, const char *);
@@ -31,7 +34,8 @@ struct DeviceGuard {
 struct Context {
     int device;
     unsigned reference_flags = 0;
-    std::map<std::pair<std::string,std::vector<Shape>>,std::vector<ReferenceStep>> reference_plans;
+    std::map<std::pair<std::string, std::vector<Shape>>, std::vector<ReferenceStep>>
+        reference_plans;
     cudaStream_t stream = nullptr;
     cublasHandle_t blas = nullptr;
     cusolverDnHandle_t solver = nullptr;
@@ -93,22 +97,25 @@ Tensor project(const std::vector<Tensor> &, const std::vector<Complex> &);
 void assign_scaled(Tensor &, const Tensor &, Complex);
 bool allclose(const Tensor &, const Tensor &, double rtol = 1e-5, double atol = 1e-8);
 // Optional, pinned native arithmetic matching the reference CuPy/NumPy runtime.
-void configure_reference_runtime(const std::string &cub, const std::string &numpy_blas, const std::string &numpy_math);
+void configure_reference_runtime(const std::string &cub, const std::string &numpy_blas,
+                                 const std::string &numpy_math);
 bool reference_runtime_ready();
 double reference_norm(const Tensor &);
 Complex reference_dot(const Tensor &, const Tensor &);
 void reference_divide(Tensor &, const Tensor &, double);
 void reference_residual(Tensor &, const Tensor &, double, const Tensor *, double);
 Tensor reference_project(const Tensor &, size_t, const std::vector<Complex> &);
-std::vector<Complex> reference_weight_product(const std::vector<double> &, const std::vector<Complex> &);
+std::vector<Complex> reference_weight_product(const std::vector<double> &,
+                                              const std::vector<Complex> &);
 Complex reference_exp(Complex);
 Tensor reference_contract(const Tensor &, const Tensor &, Shape, Shape);
 Tensor reference_reshape(const Tensor &, const Shape &);
 Tensor reference_clone_layout(const Tensor &);
 Tensor reference_conjugate(const Tensor &);
 Tensor reference_einsum(const std::string &, const std::vector<Tensor> &);
-std::vector<Complex> exponential_coefficients(const std::vector<double> &, const std::vector<double> &,
-                                             double, Complex, bool reference = false);
+std::vector<Complex> exponential_coefficients(const std::vector<double> &,
+                                              const std::vector<double> &, double, Complex,
+                                              bool reference = false);
 
 struct BlockSparseTensor {
     Shape shape;

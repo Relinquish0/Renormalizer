@@ -31,28 +31,41 @@ def charges(values):
 
 def configure_reference_arithmetic(context, flags=127):
     """Pinned CUDA arithmetic adapter; no Python calls occur during a sweep."""
-    if not hasattr(require(),'configure_reference_runtime') or not hasattr(context,'set_reference_flags'):
-        raise RuntimeError('Rebuild the native extension with RENO_REFERENCE_ARITHMETIC=ON')
+    if not hasattr(require(), "configure_reference_runtime") or not hasattr(
+        context, "set_reference_flags"
+    ):
+        raise RuntimeError("Rebuild the native extension with RENO_REFERENCE_ARITHMETIC=ON")
     from pathlib import Path
     import cupy as cp
     from cupy.cuda import cub
     from cupy._core import _accelerator
-    if context.device < 0 or str(cp.cuda.Device(context.device).compute_capability) != '70':
-        raise NotImplementedError('reference arithmetic is currently validated for V100 (sm70)')
-    if cp.__version__ != '12.3.0' or np.__version__ != '1.24.3':
-        raise NotImplementedError('reference arithmetic currently validates CuPy 12.3.0 / NumPy 1.24.3')
-    if _accelerator.get_routine_accelerators() != [1] or _accelerator.get_reduction_accelerators() != [1]:
-        raise NotImplementedError('reference arithmetic requires the default CUB accelerators')
-    libraries = list((Path(np.__file__).parent.parent/'numpy.libs').glob('libopenblas64_*.so'))
+
+    if context.device < 0 or str(cp.cuda.Device(context.device).compute_capability) != "70":
+        raise NotImplementedError("reference arithmetic is currently validated for V100 (sm70)")
+    if cp.__version__ != "12.3.0" or np.__version__ != "1.24.3":
+        raise NotImplementedError(
+            "reference arithmetic currently validates CuPy 12.3.0 / NumPy 1.24.3"
+        )
+    if _accelerator.get_routine_accelerators() != [
+        1
+    ] or _accelerator.get_reduction_accelerators() != [1]:
+        raise NotImplementedError("reference arithmetic requires the default CUB accelerators")
+    libraries = list((Path(np.__file__).parent.parent / "numpy.libs").glob("libopenblas64_*.so"))
     if len(libraries) != 1:
-        raise NotImplementedError('reference arithmetic requires the NumPy ILP64 OpenBLAS wheel')
-    require().configure_reference_runtime(cub.__file__, str(libraries[0]), np.core._multiarray_umath.__file__)
+        raise NotImplementedError("reference arithmetic requires the NumPy ILP64 OpenBLAS wheel")
+    require().configure_reference_runtime(
+        cub.__file__, str(libraries[0]), np.core._multiarray_umath.__file__
+    )
     context.set_reference_flags(flags)
 
 
 def _import_owned_array(value, context):
     array = np.asarray(value, dtype=np.complex128)
-    if getattr(context,'reference_flags',0) & 64 and array.flags.f_contiguous and not array.flags.c_contiguous:
+    if (
+        getattr(context, "reference_flags", 0) & 64
+        and array.flags.f_contiguous
+        and not array.flags.c_contiguous
+    ):
         axes = tuple(reversed(range(array.ndim)))
         return require().Tensor.from_numpy(array.transpose(axes), context).transpose(axes)
     return require().Tensor.from_numpy(array, context)
@@ -86,12 +99,12 @@ class NativeMps:
             raise NotImplementedError("native engine requires Krylov")
         obj = cls()
         obj.context = core.Context(device)
-        arithmetic = arithmetic or os.environ.get('RENO_NATIVE_ARITHMETIC', 'standard')
-        if arithmetic not in ('standard', 'reference'):
-            raise ValueError('native arithmetic must be standard or reference')
-        if arithmetic == 'reference':
+        arithmetic = arithmetic or os.environ.get("RENO_NATIVE_ARITHMETIC", "standard")
+        if arithmetic not in ("standard", "reference"):
+            raise ValueError("native arithmetic must be standard or reference")
+        if arithmetic == "reference":
             if mps.is_mpdm:
-                raise NotImplementedError('reference arithmetic currently supports singleset MPS')
+                raise NotImplementedError("reference arithmetic currently supports singleset MPS")
             configure_reference_arithmetic(obj.context)
         obj.template = mps.metacopy()
         obj.coeff = mps.coeff
@@ -102,9 +115,7 @@ class NativeMps:
         sigma = []
         for i, (site, op) in enumerate(zip(mps, mpo)):
             shape = site.shape
-            data = np.asarray(
-                site.array.reshape(shape[0], -1, shape[-1]), dtype=np.complex128
-            )
+            data = np.asarray(site.array.reshape(shape[0], -1, shape[-1]), dtype=np.complex128)
             tensors.append(_import_owned_array(data, obj.context))
             w = np.asarray(op.array, dtype=np.complex128)
             if len(shape) == 4:
@@ -125,8 +136,9 @@ class NativeMps:
             int(mps.qnidx),
             bool(mps.to_right),
         )
-        if arithmetic == 'reference':
+        if arithmetic == "reference":
             from .reference_plans import install_mps_plans
+
             obj.reference_plan_count = install_mps_plans(obj.context, mps, mpo)
         return obj
 
@@ -138,7 +150,7 @@ class NativeMps:
             out.coeff = self.coeff
             out.physical_shapes = self.physical_shapes
             out.state = self.state.clone()
-            if hasattr(self,'reference_plan_count'):
+            if hasattr(self, "reference_plan_count"):
                 out.reference_plan_count = self.reference_plan_count
         return out
 

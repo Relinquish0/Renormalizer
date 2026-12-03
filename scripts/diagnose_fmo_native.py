@@ -107,14 +107,19 @@ for step in range(1, args.steps + 1):
                 np.count_nonzero(np.array(ref_steps) != np.array(fresh.state.last_iterations))
             ),
         )
-        record['identical_sites'] = sum(np.array_equal(a.array,b.array) for a,b in zip(reference,out))
-        record['max_site_error'] = float(max(np.max(np.abs(a.array-b.array)) for a,b in zip(reference,out)))
+        record["identical_sites"] = sum(
+            np.array_equal(a.array, b.array) for a, b in zip(reference, out)
+        )
+        record["max_site_error"] = float(
+            max(np.max(np.abs(a.array - b.array)) for a, b in zip(reference, out))
+        )
         if step == 1:
-            record['self_difference_floor'] = difference(reference,reference.copy())
+            record["self_difference_floor"] = difference(reference, reference.copy())
             from renormalizer.mps.backend import xp
-            probe = np.arange(24).reshape(6,4).T.reshape(4,2,3)
-            record['host_view_strides'] = list(probe.strides)
-            record['device_copy_strides'] = list(xp.asarray(probe).strides)
+
+            probe = np.arange(24).reshape(6, 4).T.reshape(4, 2, 3)
+            record["host_view_strides"] = list(probe.strides)
+            record["device_copy_strides"] = list(xp.asarray(probe).strides)
         reference.dump(str(args.output / ("reference-%d.npz" % step)))
     record["seconds"] = time.perf_counter() - start
     records.append(record)

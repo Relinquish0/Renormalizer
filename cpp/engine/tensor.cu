@@ -247,7 +247,8 @@ Tensor Tensor::clone() const {
 Tensor Tensor::reshape(const Shape &sh) const {
     if (product(sh) != size())
         throw std::invalid_argument("reshape size mismatch");
-    if(context()->reference_flags & 64) return reference_reshape(*this,sh);
+    if (context()->reference_flags & 64)
+        return reference_reshape(*this, sh);
     auto out = packed();
     out.shape = sh;
     out.strides = cstrides(sh);
@@ -361,7 +362,8 @@ __global__ static void unary_kernel(void *a, size_t n, DType d, cuDoubleComplex 
     }
 }
 Tensor Tensor::conjugate() const {
-    if(context()->reference_flags & 64)return reference_conjugate(*this);
+    if (context()->reference_flags & 64)
+        return reference_conjugate(*this);
     auto out = clone();
     auto c = context();
     if (!size())
@@ -382,7 +384,7 @@ Tensor Tensor::conjugate() const {
 Tensor Tensor::scaled(Complex alpha) const {
     if ((dtype == DType::f32 || dtype == DType::f64) && alpha.imag() != 0)
         throw std::invalid_argument("complex scaling of real tensor");
-    auto out = (context()->reference_flags & 64)?reference_clone_layout(*this):clone();
+    auto out = (context()->reference_flags & 64) ? reference_clone_layout(*this) : clone();
     auto c = context();
     auto z = make_cuDoubleComplex(alpha.real(), alpha.imag());
     if (size()) {
@@ -447,7 +449,8 @@ void Tensor::axpy(Complex alpha, const Tensor &x) {
 }
 double Tensor::norm() const {
     auto a = packed();
-    if(context()->reference_flags & 1) return reference_norm(a);
+    if (context()->reference_flags & 1)
+        return reference_norm(a);
     if (a.size() > INT_MAX)
         throw std::overflow_error("norm exceeds INT_MAX");
     if (!size())
@@ -487,7 +490,8 @@ double Tensor::norm() const {
 Complex Tensor::dot(const Tensor &b, bool conjugate) const {
     auto a = packed(), bb = b.packed();
     vector_check(a, bb);
-    if(conjugate && (context()->reference_flags & 2)) return reference_dot(a,bb);
+    if (conjugate && (context()->reference_flags & 2))
+        return reference_dot(a, bb);
     if (dtype != DType::c128)
         throw std::invalid_argument("native dot currently requires complex128");
     auto c = context();
@@ -551,8 +555,8 @@ Tensor contract(const Tensor &a, const Tensor &b, Shape ax, Shape bx) {
     for (size_t i = 0; i < ax.size(); ++i)
         if (a.shape[ax[i]] != b.shape[bx[i]])
             throw std::invalid_argument("axis size mismatch");
-    if((a.context()->reference_flags & 64) && a.dtype==DType::c128)
-        return reference_contract(a,b,ax,bx);
+    if ((a.context()->reference_flags & 64) && a.dtype == DType::c128)
+        return reference_contract(a, b, ax, bx);
     auto af = free_axes(ax, a.shape.size()), bf = free_axes(bx, b.shape.size());
     auto m = product(selected(a.shape, af)), n = product(selected(b.shape, bf)),
          k = product(selected(a.shape, ax));
@@ -730,8 +734,8 @@ Tensor project(const std::vector<Tensor> &basis, const std::vector<Complex> &coe
                             basis[i].shape == basis[0].shape &&
                             basis[i].offset == basis[0].offset + i * n;
     if (contiguous_basis) {
-        if(basis[0].context()->reference_flags & 16)
-            return reference_project(basis[0],basis.size(),coeff);
+        if (basis[0].context()->reference_flags & 16)
+            return reference_project(basis[0], basis.size(), coeff);
         auto c = basis[0].context();
         std::lock_guard<std::recursive_mutex> lock(c->mutex);
         Tensor out(c, basis[0].shape, DType::c128);
