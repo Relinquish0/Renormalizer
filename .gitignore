@@ -33,3 +33,5 @@ dist/
 
 # Raw architecture/performance measurements stay local.
 /audit-results/
+*.so
+*.pyd

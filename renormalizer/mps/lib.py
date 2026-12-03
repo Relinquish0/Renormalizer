@@ -3,10 +3,34 @@
 
 from functools import reduce
 from collections import deque
+import os
 
 from renormalizer.mps.backend import np, backend, xp
 from renormalizer.mps.matrix import (Matrix, multi_tensor_contract, asxp,
     asnumpy, tensordot)
+
+
+def _execute_environment_path(path, *inputs):
+    """Explicit opt-in; the default retains the original execution path."""
+    mode = os.environ.get('RENO_CONTRACTION_BACKEND', 'python')
+    if mode == 'python':
+        return multi_tensor_contract(path, *inputs)
+    if mode not in ('auto', 'native', 'python-plan'):
+        raise ValueError('invalid RENO_CONTRACTION_BACKEND')
+    from renormalizer.mps.backend import USE_GPU
+    from renormalizer._core import execute_path
+    if USE_GPU or not all(isinstance(x, np.ndarray) for x in inputs):
+        if mode == 'auto':
+            return multi_tensor_contract(path, *inputs)
+        raise TypeError('planned environment contraction supports CPU NumPy only')
+    # Match NumPy arithmetic promotion explicitly at this adapter boundary.
+    dtype = np.result_type(*inputs)
+    if dtype not in tuple(map(np.dtype, ('float32','float64','complex64','complex128'))):
+        if mode == 'auto':
+            return multi_tensor_contract(path, *inputs)
+        raise TypeError('unsupported environment dtype')
+    arrays = [np.asarray(x, dtype=dtype) for x in inputs]
+    return execute_path(path, arrays, backend='python' if mode == 'python-plan' else mode)
 
 
 class Environ:
@@ -213,7 +237,7 @@ def contract_one_site(environ, ms, mo, domain, ms_conj=None):
             raise ValueError(
                 f"MPS ndim is not 3 or 4, got {ms.ndim}"
             )
-        outtensor = multi_tensor_contract(path, environ, ms_conj, mo, ms)
+        outtensor = _execute_environment_path(path, environ, ms_conj, mo, ms)
 
     else:
         assert environ.shape[0] == ms_conj.shape[-1]
@@ -245,7 +269,7 @@ def contract_one_site(environ, ms, mo, domain, ms_conj=None):
             raise ValueError(
                 f"MPS ndim is not 3 or 4, got {ms.ndim}"
             )
-        outtensor = multi_tensor_contract(path, ms_conj, environ, mo, ms)
+        outtensor = _execute_environment_path(path, ms_conj, environ, mo, ms)
 
     return outtensor
 
