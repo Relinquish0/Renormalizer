@@ -281,6 +281,8 @@ def test_snapshot_during_background_steps():
         for _ in range(8): snapshots.append(state.to_python())
         future.result()
     for snapshot in snapshots:
+        assert snapshot.qnidx == initial.qnidx
+        assert snapshot.to_right == initial.to_right
         assert snapshot.check_left_canonical() or snapshot.check_right_canonical()
         assert abs(snapshot.mp_norm-1)<1e-10
         assert np.isclose(abs(snapshot.coeff),1) or np.isclose(abs(snapshot.coeff),np.sqrt(5))
