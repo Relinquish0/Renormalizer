@@ -32,13 +32,19 @@ class NativeMps:
     @classmethod
     def from_python(cls,mps,mpo,device=0):
         core=require()
+        from renormalizer.mps import Mps, Mpo
         from renormalizer.utils import EvolveMethod
+        if not isinstance(mps, Mps) or not isinstance(mpo, Mpo):
+            raise NotImplementedError('native MPS engine requires an MPS/MpDm and a fixed MPO')
+        if any(isinstance(x, str) for x in mps._mp + mpo._mp):
+            raise NotImplementedError('disk-backed tensors retain the Python evolution path')
         if mps.evolve_config.method != EvolveMethod.tdvp_ps or mps.evolve_config.adaptive:
             raise NotImplementedError('native MPS engine requires fixed-step single-site TDVP-PS')
         if mps.dtype not in (np.dtype('float64'),np.dtype('complex128')):
             raise TypeError('native MPS engine currently computes in complex128')
         if mps.evolve_config.ivp_solver!='krylov': raise NotImplementedError('native engine requires Krylov')
-        obj=cls(); obj.context=core.Context(device); obj.template=mps.to_complex(); obj.coeff=mps.coeff
+        obj=cls(); obj.context=core.Context(device); obj.template=mps.metacopy(); obj.coeff=mps.coeff
+        obj.template.dtype = np.dtype('complex128')
         obj.physical_shapes=[tuple(site.shape[1:-1]) for site in mps]
         tensors=[]; operators=[]; sigma=[]
         for i,(site,op) in enumerate(zip(mps,mpo)):

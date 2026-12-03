@@ -183,3 +183,20 @@ def test_multiset_mps_graph_and_offset(monkeypatch,shape):
     monkeypatch.setenv('RENO_MULTISET_CORE','native'); monkeypatch.setenv('RENO_MULTISET_DEVICES','0')
     out,_=propagate_mps(groups,cp.asarray(x),shape,nset,-0.2j,0.17)
     np.testing.assert_allclose(out,cp.asnumpy(ref),atol=1e-10,rtol=1e-9)
+
+
+def test_native_capabilities_are_explicit():
+    model=Model([BasisHalfSpin(i) for i in range(4)],heisenberg_ops(4))
+    op=Mpo(model); state=Mps.random(model,0,4)
+    state.evolve_config=EvolveConfig(EvolveMethod.tdvp_ps2)
+    with pytest.raises(NotImplementedError,match='single-site'):
+        NativeMps.from_python(state,op,-1)
+    state.evolve_config=EvolveConfig(EvolveMethod.tdvp_ps,adaptive=True)
+    with pytest.raises(NotImplementedError,match='fixed-step'):
+        NativeMps.from_python(state,op,-1)
+    state.evolve_config=EvolveConfig(EvolveMethod.tdvp_ps)
+    with pytest.raises(NotImplementedError,match='fixed MPO'):
+        NativeMps.from_python(state,lambda t:op,-1)
+    state._mp[0]='a-disk-backed-tensor.npy'
+    with pytest.raises(NotImplementedError,match='disk-backed'):
+        NativeMps.from_python(state,op,-1)

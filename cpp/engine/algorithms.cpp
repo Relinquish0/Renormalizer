@@ -1,4 +1,7 @@
 #include "core.hpp"
+// Lanczos recurrence and convergence policy ported from
+// renormalizer/lib/krylov/krylov.py (originally pytenet by Christian B. Mendl).
+// See LICENSE.krylov for the retained BSD 2-Clause notice.
 #include <algorithm>
 #include <cmath>
 #include <functional>
