@@ -5,7 +5,7 @@ from functools import reduce
 from collections import deque
 import os
 
-from renormalizer.mps.backend import np, backend, xp
+from renormalizer.mps.backend import np, backend, xp, USE_GPU
 from renormalizer.mps.matrix import (Matrix, multi_tensor_contract, asxp,
     asnumpy, tensordot)
 
@@ -43,6 +43,11 @@ class Environ:
         # idx indicates the exact position of L or R, like
         # L(idx-1) - mpo(idx) - R(idx+1)
         self._virtual_disk = {}
+        self.storage = os.environ.get('RENO_ENV_STORAGE', 'host')
+        if self.storage not in ('host', 'device'):
+            raise ValueError('RENO_ENV_STORAGE must be host or device')
+        if self.storage == 'device' and not USE_GPU:
+            raise RuntimeError('device environment storage requires an active CuPy GPU backend')
         if type(mpo) is list:
             ndim = len(mpo) + 2
         else:
@@ -137,9 +142,19 @@ class Environ:
         return itensor
 
     def write(self, domain, siteidx, tensor):
-        self._virtual_disk[(domain, siteidx)] = asnumpy(tensor)
+        if self.storage == 'device':
+            if isinstance(tensor, Matrix):
+                tensor = tensor.array
+            # Preserve snapshot semantics for GPU inputs without staging on host.
+            self._virtual_disk[(domain, siteidx)] = xp.array(tensor, copy=True)
+        else:
+            self._virtual_disk[(domain, siteidx)] = asnumpy(tensor)
 
     def read(self, domain: str, siteidx: int):
+        if self.storage == 'device':
+            # Host-cache reads also produce fresh GPU arrays. Keep that ownership
+            # contract: callers can mutate a read without corrupting the cache.
+            return self._virtual_disk[(domain, siteidx)].copy()
         return asxp(self._virtual_disk[(domain, siteidx)])
 
 

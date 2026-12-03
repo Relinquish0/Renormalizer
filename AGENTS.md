@@ -20,3 +20,16 @@
 - Keep research outputs, credentials, environments, and compiled artifacts out of Git.
 
 See `docs/development/SETUP.md` for provenance and the next task.
+
+## SAI GPU validation (authorized 2026-12-03)
+
+- SSH host: `c1.sai.ai-4s.com` (use the existing SSH configuration).
+- Independent checkout: `/org/cuhksz-shuaizhigang/zengjj/Renormalizer-cpp`.
+- Explicit test interpreter: `/org/cuhksz-shuaizhigang/zengjj/renormalizer-cpp-gpu-env/bin/python`.
+- This venv inherits the existing `miniforge3/envs/reno` dependency stack; install
+  new project/test packages only into the venv. Treat the original SAI
+  `Renormalizer` checkout and `miniforge3/envs/reno` environment as read-only.
+- Run GPU work in a Slurm GPU allocation, not the login node. Use the site's
+  supplied GPU template; it prohibits specifying CPU/memory allocation flags.
+- Verify the SAI editable import and prefix with `scripts/verify_environment.py`
+  before numerical tests, using the SAI prefix above.
