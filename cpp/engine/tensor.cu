@@ -55,6 +55,7 @@ DeviceGuard::~DeviceGuard() {
         cudaSetDevice(previous);
 }
 Context::Context(int d) : device(d) {
+    if (d < -1) throw std::invalid_argument("device must be -1 (CPU) or a CUDA ordinal");
     if (d >= 0) {
         DeviceGuard g(d);
         check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking), "create stream");
@@ -138,6 +139,7 @@ Storage::~Storage() {
     context->release(pointer, capacity);
 }
 static Shape cstrides(const Shape &shape) {
+    product(shape); // Validate before signed stride arithmetic.
     Shape s(shape.size());
     int64_t v = 1;
     for (int i = int(shape.size()) - 1; i >= 0; --i) {
@@ -150,6 +152,7 @@ static Shape cstrides(const Shape &shape) {
 }
 Tensor::Tensor(std::shared_ptr<Context> c, Shape sh, DType dt, bool zero)
     : shape(sh), strides(cstrides(sh)), dtype(dt) {
+    if (!c) throw std::invalid_argument("tensor requires a context");
     auto n = product(sh);
     if (n > size_t(INT64_MAX) / itemsize(dt))
         throw std::overflow_error("byte size overflow");
@@ -628,6 +631,8 @@ static void indexed_copy(Tensor &out, const Tensor &in, const std::vector<Shape>
     const auto &dense = reverse ? out : in;
     const auto &block = reverse ? in : out;
     std::lock_guard<std::recursive_mutex> lock(dense.context()->mutex);
+    if (dense.shape.size() > 16 || block.shape.size() > 16)
+        throw std::invalid_argument("indexed tensor rank exceeds 16");
     if (indices.size() != dense.shape.size())
         throw std::invalid_argument("index rank mismatch");
     std::vector<int64_t> flat;
@@ -717,6 +722,7 @@ Tensor project(const std::vector<Tensor> &basis, const std::vector<Complex> &coe
                             basis[i].offset == basis[0].offset + i * n;
     if (contiguous_basis) {
         auto c = basis[0].context();
+        std::lock_guard<std::recursive_mutex> lock(c->mutex);
         Tensor out(c, basis[0].shape, DType::c128);
         Complex one(1), zero(0);
         if (c->device >= 0) {
@@ -750,6 +756,7 @@ void assign_scaled(Tensor &out, const Tensor &input, Complex alpha) {
     auto in = input.packed();
     vector_check(out, in);
     auto c = out.context();
+    std::lock_guard<std::recursive_mutex> lock(c->mutex);
     auto z = make_cuDoubleComplex(alpha.real(), alpha.imag());
     if (!out.size()) return;
     if (c->device >= 0) {
@@ -775,6 +782,7 @@ bool allclose(const Tensor &a, const Tensor &b, double rt, double at) {
     vector_check(aa, bb);
     auto c = a.context();
     int good = 1;
+    std::lock_guard<std::recursive_mutex> lock(c->mutex);
     if (!a.size())
         return true;
     if (c->device >= 0) {

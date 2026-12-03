@@ -507,10 +507,14 @@ void MpsEngine::step(Complex dt) {
         std::vector<Tensor> left(count + 1), right(count + 1);
         left[0] = sentinel;
         right[count] = sentinel;
-        for (int i = 0; i < count - 1; ++i)
-            left[i + 1] = environment(left[i], site(i), mpo[i], true);
-        for (int i = count - 1; i > 0; --i)
-            right[i] = environment(right[i + 1], site(i), mpo[i], false);
+        // The environments behind the first sweep are overwritten before use.
+        if (to_right) {
+            for (int i = count - 1; i > 0; --i)
+                right[i] = environment(right[i + 1], site(i), mpo[i], false);
+        } else {
+            for (int i = 0; i < count - 1; ++i)
+                left[i + 1] = environment(left[i], site(i), mpo[i], true);
+        }
         last_iterations.clear();
         for (int pass = 0; pass < 2; ++pass) {
             for (int cursor = 0; cursor < count; ++cursor) {
