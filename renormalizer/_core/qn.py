@@ -24,7 +24,9 @@ class QNLayout:
             for i,row in enumerate(left): lg.setdefault(tuple(row),[]).append(i)
             for i,row in enumerate(right): rg.setdefault(tuple(row),[]).append(i)
             records=[]
-            for nl in set(lg):
+            # set(dict) preallocates differently from set(list), which can change
+            # collision iteration order. Match the reference's iterable path.
+            for nl in set(list(lg)):
                 nr=tuple(int(t)-int(q) for t,q in zip(total,nl))
                 if any(x<-(2**63) or x>=2**63 for x in nr):
                     raise OverflowError('QN complement overflows int64')

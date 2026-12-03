@@ -179,3 +179,14 @@ def test_mixed_qn_integer_widths(monkeypatch,mode):
     for x,y in zip(ref,out): np.testing.assert_array_equal(x,y)
     assert out[-1][0].dtype==ref[-1][0].dtype
     assert type(out[2][0][0]) is type(ref[2][0][0])
+
+
+@pytest.mark.parametrize('mode',MODES)
+def test_many_sector_iteration_order(monkeypatch,mode):
+    l=np.array([[i] for i in range(32)]*3,dtype=np.int64); r=-l; t=np.array([0])
+    p=qn.get_qn_layout(l,r,t,mode)
+    assert [record[0] for record in p.records]==list(set(tuple(x) for x in l))
+    a=np.eye(len(l),dtype=np.complex128)
+    monkeypatch.setenv('RENO_QN_BACKEND','python'); ref=svd_qn(a,l,r,t,full_matrices=True)
+    monkeypatch.setenv('RENO_QN_BACKEND',mode); out=svd_qn(a,l,r,t,full_matrices=True)
+    for x,y in zip(ref,out): np.testing.assert_array_equal(x,y)
