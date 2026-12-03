@@ -35,7 +35,7 @@ def _execute_environment_path(path, *inputs):
 
 
 class Environ:
-    def __init__(self, mps, mpo, domain=None, mps_conj=None):
+    def __init__(self, mps, mpo, domain=None, mps_conj=None, storage=None):
         # todo: real disk and other backend
         # todo: contract_one_site_multi_mpo could generalize contract_one_site,
         # we could unify them in the future.
@@ -43,7 +43,7 @@ class Environ:
         # idx indicates the exact position of L or R, like
         # L(idx-1) - mpo(idx) - R(idx+1)
         self._virtual_disk = {}
-        self.storage = os.environ.get('RENO_ENV_STORAGE', 'host')
+        self.storage = os.environ.get('RENO_ENV_STORAGE', 'host') if storage is None else storage
         if self.storage not in ('host', 'device'):
             raise ValueError('RENO_ENV_STORAGE must be host or device')
         if self.storage == 'device' and not USE_GPU:

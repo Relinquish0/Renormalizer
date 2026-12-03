@@ -1,6 +1,7 @@
 # -*- encoding: utf-8 -*-
 
 import logging
+import os
 from collections import Counter, deque
 from functools import wraps, reduce
 from typing import Union, List, Dict
@@ -643,6 +644,12 @@ class Mps(MatrixProduct):
 
     def evolve(self, mpo, evolve_dt, normalize=True) -> "Mps":
 
+        gpu_mode = os.environ.get('RENO_GPU_TDVP', 'reference')
+        if gpu_mode not in ('reference', 'resident', 'auto'):
+            raise ValueError('RENO_GPU_TDVP must be reference/resident/auto')
+        if gpu_mode == 'resident' and self.evolve_config.method != EvolveMethod.tdvp_ps:
+            raise NotImplementedError('resident sweep currently supports single-site TDVP-PS only')
+
         method = {
             EvolveMethod.prop_and_compress: self._evolve_prop_and_compress,
             EvolveMethod.prop_and_compress_tdrk4: self._evolve_prop_and_compress_tdrk4,
@@ -1279,6 +1286,19 @@ class Mps(MatrixProduct):
             mps = self.to_complex()
             if self.evolve_config.ivp_solver != "krylov":
                 coef = 1j
+
+        gpu_mode = os.environ.get('RENO_GPU_TDVP', 'reference')
+        if gpu_mode not in ('reference', 'resident', 'auto'):
+            raise ValueError('RENO_GPU_TDVP must be reference/resident/auto')
+        if gpu_mode != 'reference':
+            from renormalizer.mps.backend import USE_GPU
+            supported = (USE_GPU and self.evolve_config.ivp_solver == 'krylov' and isinstance(mpo, Mpo)
+                         and not any(isinstance(x, str) for x in mps._mp))
+            if supported:
+                from renormalizer.mps.gpu_tdvp import evolve_ps_resident
+                return evolve_ps_resident(mps, mpo, evolve_dt)
+            if gpu_mode == 'resident':
+                raise NotImplementedError('resident TDVP requires a CuPy GPU, Mpo and Krylov solver')
 
         # construct the environment matrix
         # almost half is not used. Not a big deal.
