@@ -11,12 +11,12 @@ The user explicitly chose to preserve the original FMO coupling matrix. Do not s
 
 Do not describe Python/CuPy resident execution as a completed native C++ sweep. Native and fallback paths must be reported separately. Do not mark an item complete based only on an interface or untested prototype.
 
-Implementation checkpoints (pending):
+Implementation checkpoints:
 
-1. C++ owned storage / CUDA context / dense and block operations, ownership tests.
-2. Native local operator and Krylov numerical tests.
-3. Native MPS sweep and Python boundary adapter; QN, norms, trajectories.
-4. Multiset reference integration and shared native coupled execution on 1/2 GPUs.
-5. Full FMO protocol, original Python vs C++ Core, chi=64, one V100.
+1. Implemented/tested: C++ owned storage / CUDA context / dense and block operations, ownership tests.
+2. Implemented/tested on small systems: native local operator and Krylov.
+3. Implemented/tested on small systems: native MPS/MpDm sweep and Python boundary; QN, real/imaginary time, rollback.
+4. Implemented/tested: Multiset reference integration and shared native coupled local execution on 1/2 GPUs. Tree traversal remains Python.
+5. Full FMO run completed, **numerical acceptance failed**; speed alone is not acceptance. See NATIVE_FMO_RESULTS.md. Diagnosis in progress; task is not fully accepted.
 
 Existing scientific checkouts/environments on Curie and SAI remain reference resources.

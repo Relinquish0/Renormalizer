@@ -31,6 +31,8 @@ Resident MPS sweeps are opt-in; unsupported methods keep their reference path in
 Owned C++ tensors, complete native MPS sweeps, and unified Multiset/multi-GPU
 local propagation: [native engine API and boundaries](docs/development/NATIVE_ENGINE.md).
 The imported Multiset reference and the original Python paths remain available.
+The complete FMO chi=64 native run is faster but has **not passed long-trajectory
+numerical validation**: [measured results and open issue](docs/development/NATIVE_FMO_RESULTS.md).
 
 ![logo](./doc/source/logo.png)
 
