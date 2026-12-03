@@ -19,6 +19,7 @@ def _execute_environment_path(path, *inputs):
         raise ValueError('invalid RENO_CONTRACTION_BACKEND')
     from renormalizer.mps.backend import USE_GPU
     from renormalizer._core import execute_path
+    inputs = tuple(x.array if isinstance(x, Matrix) else x for x in inputs)
     if USE_GPU or not all(isinstance(x, np.ndarray) for x in inputs):
         if mode == 'auto':
             return multi_tensor_contract(path, *inputs)

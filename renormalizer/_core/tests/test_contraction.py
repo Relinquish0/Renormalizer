@@ -1,6 +1,7 @@
 import concurrent.futures
 import gc
 import weakref
+import renormalizer
 import numpy as np
 import pytest
 from renormalizer import _core
@@ -132,3 +133,13 @@ assert p.backend == 'python'
 np.testing.assert_equal(p.execute([np.eye(2),np.eye(2)]),np.eye(2))
 '''
     subprocess.run([sys.executable,'-c',code],check=True)
+
+def test_wrapped_mixed_environment(monkeypatch):
+    from renormalizer.mps.matrix import Matrix
+    a=Matrix(data((3,2,4),np.complex128)); w=Matrix(data((5,2,2,6),np.float64))
+    e=data((3,5,3),np.float64)
+    monkeypatch.setenv('RENO_CONTRACTION_BACKEND','python')
+    ref=contract_one_site(e,a,w,'L',a.conj())
+    for mode in ['python-plan','auto'] + (['native'] if _core.native_available() else []):
+        monkeypatch.setenv('RENO_CONTRACTION_BACKEND',mode)
+        np.testing.assert_allclose(contract_one_site(e,a,w,'L',a.conj()),ref,rtol=1e-12,atol=1e-12)
