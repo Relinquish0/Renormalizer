@@ -84,12 +84,29 @@ template<class T> static MatrixArg<T> matrix_arg(const View& v,const Shape& perm
         result.data=reinterpret_cast<const T*>(v.data); result.trans=112; result.ld=std::max(1,rows); return result;
     }
     result.packed.resize(size_t(rows)*size_t(cols));
-    for(size_t i=0;i<result.packed.size();++i) {
-        size_t rem=i; py::ssize_t offset=0;
-        for(auto it=perm.rbegin();it!=perm.rend();++it) {
-            auto dim=size_t(v.shape[*it]); offset+=py::ssize_t(rem%dim)*v.strides[*it]; rem/=dim;
+    // Compute row/column offsets once rather than divide once per tensor axis
+    // for every element. Contiguous rows use memcpy, including unaligned data.
+    auto offsets = [&](size_t begin,size_t end,size_t count) {
+        std::vector<py::ssize_t> out(count);
+        for(size_t i=0;i<count;++i) {
+            size_t rem=i; py::ssize_t offset=0;
+            for(size_t j=end;j>begin;--j) {
+                auto axis=perm[j-1], dim=v.shape[axis];
+                offset+=py::ssize_t(rem%size_t(dim))*v.strides[axis]; rem/=size_t(dim);
+            }
+            out[i]=offset;
         }
-        std::memcpy(&result.packed[i],v.data+offset,sizeof(T));
+        return out;
+    };
+    auto row_offsets=offsets(0,split,rows);
+    Shape col_axes(perm.begin()+split,perm.end());
+    if(contiguous(v,col_axes,sizeof(T))) {
+        for(int i=0;i<rows;++i)
+            std::memcpy(result.packed.data()+size_t(i)*cols,v.data+row_offsets[i],size_t(cols)*sizeof(T));
+    } else {
+        auto col_offsets=offsets(split,perm.size(),cols);
+        for(int i=0;i<rows;++i) for(int j=0;j<cols;++j)
+            std::memcpy(&result.packed[size_t(i)*cols+j],v.data+row_offsets[i]+col_offsets[j],sizeof(T));
     }
     copied+=result.packed.size()*sizeof(T);
     result.data=result.packed.data(); result.trans=111; result.ld=std::max(1,cols); return result;
