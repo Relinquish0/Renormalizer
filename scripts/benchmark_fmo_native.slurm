@@ -27,7 +27,7 @@ $PY "$REPO/scripts/verify_environment.py" --expected-prefix "$ROOT/renormalizer-
 nvidia-smi > "$OUT/gpu.txt"
 STEPS=${FMO_STEPS:-250}
 srun $REFPY "$REPO/scripts/benchmark_fmo_native.py" --mode python --example "$BASE/example/fmo.py" --output "$OUT/python" --initial "$OUT/initial.npz" --steps "$STEPS" > "$OUT/python.log" 2>&1
-srun $PY "$REPO/scripts/benchmark_fmo_native.py" --mode native --example "$BASE/example/fmo.py" --output "$OUT/native" --initial "$OUT/initial.npz" --steps "$STEPS" > "$OUT/native.log" 2>&1
+srun $PY "$REPO/scripts/benchmark_fmo_native.py" --mode native --example "$BASE/example/fmo.py" --output "$OUT/native" --initial "$OUT/initial.npz" --steps "$STEPS" --reference-startup-steps "${FMO_NATIVE_STARTUP:-0}" > "$OUT/native.log" 2>&1
 if [ "$STEPS" -eq 250 ]; then
     $PY "$REPO/scripts/compare_fmo_native.py" "$OUT" > "$OUT/comparison.log"
 fi

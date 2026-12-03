@@ -26,7 +26,11 @@ parser.add_argument("--example", type=Path, required=True)
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--initial", type=Path, required=True)
 parser.add_argument("--steps", type=int, default=250)
+parser.add_argument("--reference-startup-steps", type=int, default=0,
+                    help="Explicit compatibility experiment: retain initial steps in Python")
 args = parser.parse_args()
+if not 0 <= args.reference_startup_steps <= args.steps:
+    parser.error("reference startup steps must be between zero and the step count")
 args.output.mkdir(parents=True, exist_ok=True)
 args.example = args.example.resolve()
 args.output = args.output.resolve()
@@ -41,6 +45,8 @@ if b"V100" not in properties["name"]:
     raise RuntimeError("FMO comparison requires V100")
 
 report = dict(mode=args.mode, chi=64, steps=args.steps, dt=160,
+              reference_startup_steps=args.reference_startup_steps,
+              executed_reference_steps=0, executed_native_steps=0,
               source=renormalizer.__file__, gpu=properties["name"].decode(),
               source_commit=subprocess.check_output(["git", "-C", str(Path(renormalizer.__file__).parents[1]),
                                                      "rev-parse", "HEAD"], text=True).strip(),
@@ -61,12 +67,8 @@ class TimedDynamics(OriginalDynamics):
         sync(); report["initialization_seconds"] = time.perf_counter() - start
         report["sites"] = len(self.latest_mps)
         report["max_bond"] = max(self.latest_mps.bond_dims)
-        if args.mode == "native":
-            from renormalizer._core.engine import NativeMps
-            start = time.perf_counter()
-            self.native = NativeMps.from_python(self.latest_mps, self.mpo, 0)
-            self.native.context.synchronize()
-            report["native_import_seconds"] = time.perf_counter() - start
+        if args.mode == "native" and args.reference_startup_steps == 0:
+            self.start_native()
         # A product-state matrix element of the actual full MPO is a witness.
         # Vacuum phonons leave off-diagonal electronic transfer elements intact.
         start = time.perf_counter()
@@ -79,6 +81,13 @@ class TimedDynamics(OriginalDynamics):
                                              "H_qp": [complex(qp).real, complex(qp).imag],
                                              "absolute_defect": float(abs(pq-np.conj(qp)))}
         sync(); report["hermiticity_check_seconds"] = time.perf_counter() - start
+
+    def start_native(self):
+        from renormalizer._core.engine import NativeMps
+        start = time.perf_counter()
+        self.native = NativeMps.from_python(self.latest_mps, self.mpo, 0)
+        self.native.context.synchronize()
+        report["native_import_seconds"] = time.perf_counter() - start
 
     def init_mps(self):
         state = super().init_mps()
@@ -96,11 +105,16 @@ class TimedDynamics(OriginalDynamics):
 
     def evolve_single_step(self, dt):
         sync(); start = time.perf_counter()
+        if (args.mode == "native" and self.native is None
+                and len(report["evolution_seconds"]) >= args.reference_startup_steps):
+            self.start_native()
         if self.native is None:
             state = super().evolve_single_step(dt)
+            report["executed_reference_steps"] += 1
         else:
             self.native.step(dt)
             state = self.native.to_python()
+            report["executed_native_steps"] += 1
         sync(); report["evolution_seconds"].append(time.perf_counter()-start)
         return state
 

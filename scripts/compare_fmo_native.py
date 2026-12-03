@@ -56,6 +56,8 @@ def compare(root):
     checksums = {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
                  for mode in reports for path in (root/mode/'result.json', root/mode/'trajectory.npz')}
     summary = dict(complete=True, numerical_passed=not failures, failures=failures,
+                   native_reference_startup_steps=native.get('reference_startup_steps', 0),
+                   executed_native_steps=native.get('executed_native_steps', native['steps']),
                    steps=250, chi=64, gpu=reference['gpu'], timings=timing,
                    propagation_speedup=timing['python']['propagation_seconds']/timing['native']['propagation_seconds'],
                    full_workload_speedup=timing['python']['full_workload_seconds']/timing['native']['full_workload_seconds'],
