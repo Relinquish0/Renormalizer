@@ -54,6 +54,7 @@ GPU 弱引用释放、原位更新常量和反复执行测试验证了无旧数�
 ## 验证范围
 
 - 最终 SAI 作业 3194536：42 项 GPU 专项测试、9 项既有 TTNS PS/PS2/保存恢复测试通过。
+- 后续作业 3194928 再次通过同样 51 项测试，包含补充的旧式非整数 QN auto 回退检查。
 - GPU 专项覆盖四精度、矩形/负 strides、多分量 QN、QR/RQ/SVD 重构与等距性、简并谱排序、零空间回退、实时间/虚时间、非零总 QN、MpDm、自适应步长、CPU facade 与保存恢复。
 - Curie 作业 443769：59 项 CPU-only 导入/自动回退、路径缓存、Krylov 和原 PS/PS2 回归通过。没有要求 CPU 环境安装 CuPy。
 - 两个端到端作业 3194461、3194536 使用相同数值实现，后者补充了序列化检查和 CPU-safe 基准导入。主表取最终 3194536，前者作为独立复测。
@@ -104,7 +105,7 @@ export AUDIT_SOURCE_COMMIT=$(git rev-parse HEAD)
 sbatch scripts/validate_gpu_resident.slurm
 ```
 
-脚本先验证独立环境，再运行 GPU 测试和基准。CPU 回退验证在 Curie 使用 `scripts/validate_resident_cpu.slurm`。
+脚本先验证独立环境，再运行 GPU 测试和基准；固定默认 64 位、单卡可见设备和上述阈值，避免继承交互 shell 的实验选项。CPU 回退验证在 Curie 使用 `scripts/validate_resident_cpu.slurm`。
 源码/环境位置仍遵循 [SAI_GPU.md](SAI_GPU.md)，原科研库和环境未替换。
 最终基准提交为 `d15babbdecc939a88680f11110c0d9be925b86bf`；后续补充了非整数/溢出 QN 元数据的 auto 回退、错误提示和文档。所测整型 QN 数值路径不变。
 最终脚本 SHA256 为 `323a49f449e21f190847a7bc75d5c5936e6ebabd8fc3a31badd1136e021647cd`。
