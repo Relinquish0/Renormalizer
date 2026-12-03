@@ -4,24 +4,28 @@ import threading
 import numpy as np
 
 try:
-    native=importlib.import_module('renormalizer._core._engine')
-    import_error=None
+    native = importlib.import_module("renormalizer._core._engine")
+    import_error = None
 except ImportError as exc:
-    native=None; import_error=str(exc)
+    native = None
+    import_error = str(exc)
 
 
-def available(): return native is not None
+def available():
+    return native is not None
 
 
 def require():
-    if native is None: raise RuntimeError('Build cpp/ with RENO_BUILD_CUDA_ENGINE=ON: '+str(import_error))
+    if native is None:
+        raise RuntimeError("Build cpp/ with RENO_BUILD_CUDA_ENGINE=ON: " + str(import_error))
     return native
 
 
 def charges(values):
-    array=np.asarray(values)
-    if array.dtype.kind!='i': raise TypeError('native engine requires signed integer QN labels')
-    return array.astype(np.int64,copy=False).tolist()
+    array = np.asarray(values)
+    if array.dtype.kind != "i":
+        raise TypeError("native engine requires signed integer QN labels")
+    return array.astype(np.int64, copy=False).tolist()
 
 
 class NativeMps:
@@ -30,54 +34,81 @@ class NativeMps:
     Local operators, QR, Krylov and the entire two-way PS sweep execute in C++.
     Python remains responsible for model construction and optional observables.
     """
+
     def __init__(self):
         self._lock = threading.RLock()
 
     @classmethod
-    def from_python(cls,mps,mpo,device=0):
-        core=require()
+    def from_python(cls, mps, mpo, device=0):
+        core = require()
         from renormalizer.mps import Mps, Mpo
         from renormalizer.utils import EvolveMethod
+
         if not isinstance(mps, Mps) or not isinstance(mpo, Mpo):
-            raise NotImplementedError('native MPS engine requires an MPS/MpDm and a fixed MPO')
+            raise NotImplementedError("native MPS engine requires an MPS/MpDm and a fixed MPO")
         if any(isinstance(x, str) for x in mps._mp + mpo._mp):
-            raise NotImplementedError('disk-backed tensors retain the Python evolution path')
+            raise NotImplementedError("disk-backed tensors retain the Python evolution path")
         if mps.evolve_config.method != EvolveMethod.tdvp_ps or mps.evolve_config.adaptive:
-            raise NotImplementedError('native MPS engine requires fixed-step single-site TDVP-PS')
-        if mps.dtype not in (np.dtype('float64'),np.dtype('complex128')):
-            raise TypeError('native MPS engine currently computes in complex128')
-        if mps.evolve_config.ivp_solver!='krylov': raise NotImplementedError('native engine requires Krylov')
-        obj=cls(); obj.context=core.Context(device); obj.template=mps.metacopy(); obj.coeff=mps.coeff
-        obj.template.dtype = np.dtype('complex128')
-        obj.physical_shapes=[tuple(site.shape[1:-1]) for site in mps]
-        tensors=[]; operators=[]; sigma=[]
-        for i,(site,op) in enumerate(zip(mps,mpo)):
-            shape=site.shape
-            data=np.ascontiguousarray(site.array.reshape(shape[0],-1,shape[-1]),dtype=np.complex128)
-            tensors.append(core.Tensor.from_numpy(data,obj.context))
-            w=np.asarray(op.array,dtype=np.complex128)
-            if len(shape)==4:
-                ancilla=shape[2]
-                w=np.einsum('xijy,ab->xiajby',w,np.eye(ancilla)).reshape(w.shape[0],w.shape[1]*ancilla,w.shape[2]*ancilla,w.shape[3])
-            elif len(shape)!=3: raise NotImplementedError('only MPS and MpDm physical layouts are supported')
-            operators.append(core.Tensor.from_numpy(np.ascontiguousarray(w),obj.context))
-            sigma.append(charges(np.asarray(mps._get_sigmaqn(i)).reshape(-1,len(mps.qntot))))
-        obj.state=core.MpsEngine(tensors,operators,[charges(x) for x in mps.qn],sigma,charges(mps.qntot),int(mps.qnidx),bool(mps.to_right))
+            raise NotImplementedError("native MPS engine requires fixed-step single-site TDVP-PS")
+        if mps.dtype not in (np.dtype("float64"), np.dtype("complex128")):
+            raise TypeError("native MPS engine currently computes in complex128")
+        if mps.evolve_config.ivp_solver != "krylov":
+            raise NotImplementedError("native engine requires Krylov")
+        obj = cls()
+        obj.context = core.Context(device)
+        obj.template = mps.metacopy()
+        obj.coeff = mps.coeff
+        obj.template.dtype = np.dtype("complex128")
+        obj.physical_shapes = [tuple(site.shape[1:-1]) for site in mps]
+        tensors = []
+        operators = []
+        sigma = []
+        for i, (site, op) in enumerate(zip(mps, mpo)):
+            shape = site.shape
+            data = np.ascontiguousarray(
+                site.array.reshape(shape[0], -1, shape[-1]), dtype=np.complex128
+            )
+            tensors.append(core.Tensor.from_numpy(data, obj.context))
+            w = np.asarray(op.array, dtype=np.complex128)
+            if len(shape) == 4:
+                ancilla = shape[2]
+                w = np.einsum("xijy,ab->xiajby", w, np.eye(ancilla)).reshape(
+                    w.shape[0], w.shape[1] * ancilla, w.shape[2] * ancilla, w.shape[3]
+                )
+            elif len(shape) != 3:
+                raise NotImplementedError("only MPS and MpDm physical layouts are supported")
+            operators.append(core.Tensor.from_numpy(np.ascontiguousarray(w), obj.context))
+            sigma.append(charges(np.asarray(mps._get_sigmaqn(i)).reshape(-1, len(mps.qntot))))
+        obj.state = core.MpsEngine(
+            tensors,
+            operators,
+            [charges(x) for x in mps.qn],
+            sigma,
+            charges(mps.qntot),
+            int(mps.qnidx),
+            bool(mps.to_right),
+        )
         return obj
 
     def copy(self):
         with self._lock:
-            out=type(self)(); out.context=self.context; out.template=self.template
-            out.coeff=self.coeff; out.physical_shapes=self.physical_shapes; out.state=self.state.clone()
+            out = type(self)()
+            out.context = self.context
+            out.template = self.template
+            out.coeff = self.coeff
+            out.physical_shapes = self.physical_shapes
+            out.state = self.state.clone()
         return out
 
-    def step(self,dt):
+    def step(self, dt):
         with self._lock:
             self.state.step(complex(dt))
-            if np.iscomplex(dt): self.coeff/=abs(self.coeff)
+            if np.iscomplex(dt):
+                self.coeff /= abs(self.coeff)
         return self
 
-    def evolve(self,dt): return self.copy().step(dt)
+    def evolve(self, dt):
+        return self.copy().step(dt)
 
     def to_python(self):
         # Freeze both the coefficient and native state at one step boundary.
@@ -85,37 +116,51 @@ class NativeMps:
         with self._lock:
             state = self.state.clone()
             coeff = self.coeff
-        out=self.template.metacopy()
-        out.qn=[np.asarray(x,dtype=int) for x in state.bonds]
-        out.qnidx=state.center; out.to_right=state.to_right; out.coeff=coeff
-        for i,value in enumerate(state.export_sites()):
-            a=value.to_numpy(); out[i]=a.reshape((a.shape[0],)+self.physical_shapes[i]+(a.shape[-1],))
+        out = self.template.metacopy()
+        out.qn = [np.asarray(x, dtype=int) for x in state.bonds]
+        out.qnidx = state.center
+        out.to_right = state.to_right
+        out.coeff = coeff
+        for i, value in enumerate(state.export_sites()):
+            a = value.to_numpy()
+            out[i] = a.reshape((a.shape[0],) + self.physical_shapes[i] + (a.shape[-1],))
         from scipy import stats
-        if state.last_iterations: out.evolve_config.stat=stats.describe(state.last_iterations)
+
+        if state.last_iterations:
+            out.evolve_config.stat = stats.describe(state.last_iterations)
         return out
 
 
 class ExecutionGroup:
     """One ownership/context map for heterogeneous sets on CPU or multiple GPUs."""
-    def __init__(self,devices):
-        core=require()
-        self.contexts={device:core.Context(device) for device in dict.fromkeys(devices)}
-        self.placement=list(devices)
 
-    def vector(self,arrays):
-        core=require()
-        if len(arrays)!=len(self.placement): raise ValueError('set count differs from placement')
-        tensors=[core.Tensor.from_numpy(np.ascontiguousarray(x,dtype=np.complex128),self.contexts[d]) for x,d in zip(arrays,self.placement)]
+    def __init__(self, devices):
+        core = require()
+        self.contexts = {device: core.Context(device) for device in dict.fromkeys(devices)}
+        self.placement = list(devices)
+
+    def vector(self, arrays):
+        core = require()
+        if len(arrays) != len(self.placement):
+            raise ValueError("set count differs from placement")
+        tensors = [
+            core.Tensor.from_numpy(np.ascontiguousarray(x, dtype=np.complex128), self.contexts[d])
+            for x, d in zip(arrays, self.placement)
+        ]
         return core.BlockVector(tensors)
 
-    def dense_operator(self,blocks,shapes):
-        core=require(); operator=core.CoupledOperator([list(s) for s in shapes],[self.contexts[d] for d in self.placement])
-        for (target,source),matrix in blocks.items():
-            a=np.ascontiguousarray(matrix,dtype=np.complex128)
-            if a.shape!=(int(np.prod(shapes[target])),int(np.prod(shapes[source]))): raise ValueError('coupling shape mismatch')
-            tensor=core.Tensor.from_numpy(a,self.contexts[self.placement[target]])
-            operator.add_term(target,source,core.DenseOperator(tensor))
+    def dense_operator(self, blocks, shapes):
+        core = require()
+        operator = core.CoupledOperator(
+            [list(s) for s in shapes], [self.contexts[d] for d in self.placement]
+        )
+        for (target, source), matrix in blocks.items():
+            a = np.ascontiguousarray(matrix, dtype=np.complex128)
+            if a.shape != (int(np.prod(shapes[target])), int(np.prod(shapes[source]))):
+                raise ValueError("coupling shape mismatch")
+            tensor = core.Tensor.from_numpy(a, self.contexts[self.placement[target]])
+            operator.add_term(target, source, core.DenseOperator(tensor))
         return operator
 
-    def propagate(self,operator,initial,dt,rtol=1e-5,atol=1e-8):
-        return require().block_krylov(operator,initial,complex(dt),50,rtol,atol)
+    def propagate(self, operator, initial, dt, rtol=1e-5, atol=1e-8):
+        return require().block_krylov(operator, initial, complex(dt), 50, rtol, atol)

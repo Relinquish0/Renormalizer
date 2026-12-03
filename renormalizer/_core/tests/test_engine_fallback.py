@@ -5,22 +5,22 @@ from renormalizer._core import engine, multiset
 
 
 def test_multiset_python_and_auto_fallback(monkeypatch):
-    monkeypatch.setattr(multiset, 'available', lambda: False)
-    monkeypatch.setenv('RENO_MULTISET_CORE', 'python')
+    monkeypatch.setattr(multiset, "available", lambda: False)
+    monkeypatch.setenv("RENO_MULTISET_CORE", "python")
     assert multiset.propagate(None, None, 0.1j) is None
-    monkeypatch.setenv('RENO_MULTISET_CORE', 'auto')
-    with pytest.warns(RuntimeWarning, match='using Python'):
+    monkeypatch.setenv("RENO_MULTISET_CORE", "auto")
+    with pytest.warns(RuntimeWarning, match="using Python"):
         assert multiset.propagate(None, None, 0.1j) is None
 
 
 def test_explicit_native_missing_is_not_silent(monkeypatch):
-    monkeypatch.setattr(engine, 'native', None)
-    monkeypatch.setattr(multiset, 'available', lambda: False)
-    monkeypatch.setenv('RENO_MULTISET_CORE', 'native')
-    with pytest.raises(RuntimeError, match='RENO_BUILD_CUDA_ENGINE'):
+    monkeypatch.setattr(engine, "native", None)
+    monkeypatch.setattr(multiset, "available", lambda: False)
+    monkeypatch.setenv("RENO_MULTISET_CORE", "native")
+    with pytest.raises(RuntimeError, match="RENO_BUILD_CUDA_ENGINE"):
         multiset.propagate(None, None, 0.1j)
-    monkeypatch.setenv('RENO_MULTISET_CORE', 'unknown')
-    with pytest.raises(ValueError, match='RENO_MULTISET_CORE'):
+    monkeypatch.setenv("RENO_MULTISET_CORE", "unknown")
+    with pytest.raises(ValueError, match="RENO_MULTISET_CORE"):
         multiset.propagate(None, None, 0.1j)
 
 
