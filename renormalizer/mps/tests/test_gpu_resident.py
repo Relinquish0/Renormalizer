@@ -2,7 +2,8 @@ import renormalizer
 import numpy as np
 import pytest
 from renormalizer.mps.backend import USE_GPU,xp
-from renormalizer import BasisHalfSpin,Model,Mps,Mpo,MpDm,Op
+from renormalizer import BasisHalfSpin,Model,Mps,Mpo,Op
+from renormalizer.mps import MpDm
 from renormalizer.model.model import heisenberg_ops
 from renormalizer.mps.svd_qn import svd_qn
 from renormalizer.utils import EvolveConfig,EvolveMethod
@@ -21,7 +22,7 @@ def test_device_decompositions(dtype,shape,kind):
     a=rng.normal(size=shape)
     if np.issubdtype(dtype,np.complexfloating): a=a+1j*rng.normal(size=shape)
     a=a.astype(dtype); a[~np.all(l[:,None,:]+r[None,:,:]==t,axis=-1)]=0
-    device=xp.asarray(a)[:,::-1][:,::-1]  # preserve shape through a strided view
+    device=xp.asarray(a[::-1].copy())[::-1]  # same values, negative leading stride
     ctx=GPUQNContext('device')
     out=ctx.decompose(device,l,r,t,QR=kind!='svd',system='R' if kind=='rq' else 'L')
     atol=4e-5 if np.dtype(dtype).itemsize in (4,8) and dtype in (np.float32,np.complex64) else 1e-10
