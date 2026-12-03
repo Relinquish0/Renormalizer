@@ -17,7 +17,8 @@ class _DeviceView:
 
 
 def evolve_ps_resident(mps,mpo,dt):
-    ctx=GPUQNContext(os.environ.get('RENO_GPU_QN','host'),int(os.environ.get('RENO_GPU_QN_MIN_ELEMENTS','65536')))
+    threshold=os.environ.get('RENO_GPU_QN_MIN_ELEMENTS')
+    ctx=GPUQNContext(os.environ.get('RENO_GPU_QN','host'),None if threshold is None else int(threshold))
     state=_DeviceView([ctx.upload(x.array) for x in mps])
     operator=_DeviceView([ctx.upload(x.array) for x in mpo])
     environ=Environ(state,operator,storage='device')

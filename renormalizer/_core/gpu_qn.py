@@ -12,10 +12,10 @@ from .qn import get_qn_layout,qn_native_available
 
 
 class GPUQNContext:
-    def __init__(self, mode='host', min_elements=65536):
+    def __init__(self, mode='host', min_elements=None):
         if mode not in ('host','device','auto'): raise ValueError('QN mode must be host/device/auto')
-        if min_elements<0: raise ValueError('min_elements must be nonnegative')
-        self.mode=mode; self.min_elements=int(min_elements)
+        if min_elements is not None and min_elements<0: raise ValueError('min_elements must be nonnegative')
+        self.mode=mode; self.min_elements=None if min_elements is None else int(min_elements)
         self.indices=OrderedDict()
         self.stats={key:0 for key in ('h2d_bytes','d2h_bytes','host_calls','gpu_blocks','host_blocks','rank_fallback_blocks','index_cache_hits','index_cache_misses')}
 
@@ -57,18 +57,23 @@ class GPUQNContext:
         if self.mode=='host' or full_matrices:
             if self.mode=='device' and full_matrices: raise NotImplementedError('device full/null-space completion is not supported')
             return self.host(a,l,r,t,QR,system,full_matrices,opt_full_matrices)
+        # Defaults calibrated for complex128 on SAI V100/CuPy 12.3. Other
+        # precisions retain the host path unless a threshold is explicitly set.
+        if self.mode=='auto' and self.min_elements is None and a.dtype!=np.dtype('complex128'):
+            return self.host(a,l,r,t,QR,system,False,opt_full_matrices)
+        threshold=self.min_elements if self.min_elements is not None else (32768 if QR else 131072)
         qsize=len(t)
         left=l.reshape(-1,qsize); right=r.reshape(-1,qsize)
         matrix=a.reshape(len(left),len(right))
         layout=get_qn_layout(left,right,t,'native' if qn_native_available() else 'indexed')
         if not layout.records: raise ValueError('Invalid quantum number')
-        if self.mode=='auto' and all(len(s[2])*len(s[3])<self.min_elements for s in layout.records):
+        if self.mode=='auto' and all(len(s[2])*len(s[3])<threshold for s in layout.records):
             return self.host(a,l,r,t,QR,system,False,opt_full_matrices)
         indices=self._indices(layout,a.device.id)
         us=[]; vs=[]; ss=[]; ql=[]; qr=[]
         for record,(rows,cols) in zip(layout.records,indices):
             block=matrix[cp.ix_(rows,cols)]
-            on_device=self.mode=='device' or block.size>=self.min_elements
+            on_device=self.mode=='device' or block.size>=threshold
             if on_device:
                 if not bool(cp.isfinite(block).all()): raise ValueError('nonfinite QN block')
                 with cupyx.errstate(linalg='raise'):

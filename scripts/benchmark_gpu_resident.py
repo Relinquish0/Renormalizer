@@ -50,7 +50,7 @@ def main():
         'commit':os.environ.get('AUDIT_SOURCE_COMMIT'),'device':props['name'].decode(),
         'cupy':cp.__version__,'numpy':np.__version__,'samples':5,'warmups':2,
         'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        'auto_threshold':65536,'baseline':'reference sweep + device environments + native CPU QN'},'decompositions':[],'trajectories':[]}
+        'auto_thresholds_complex128':{'qr':32768,'svd':131072},'baseline':'reference sweep + device environments + native CPU QN'},'decompositions':[],'trajectories':[]}
     args.output.parent.mkdir(parents=True,exist_ok=True)
     def save(): args.output.write_text(json.dumps(result,indent=2))
     for size,sectors in ((32,1),(128,1),(256,1),(512,1),(256,8),(512,8)):
@@ -100,12 +100,17 @@ def main():
         for mode in modes:
             select(mode)
             for _ in range(2): outputs[mode],details[mode]=run(); sync()
-        checks={}; ref=outputs['reference']; e0=ref.expectation(op)
+        # Explicit bounded validation (20 spins = 2^20 complex amplitudes).
+        # This avoids relying on the cancellation-prone overlap distance; it is
+        # outside all timing samples and does not change Mps.todense's guard.
+        def dense(s):
+            a=s[0].array[0]
+            for tensor in list(s)[1:]: a=np.tensordot(a,tensor.array,axes=(-1,0))
+            return a[...,0].ravel()*s.coeff
+        checks={}; ref=outputs['reference']; e0=ref.expectation(op); ref_dense=dense(ref)
         for mode in modes[1:]:
             out=outputs[mode]
-            if n<=12:
-                err=float(np.linalg.norm(out.todense()-ref.todense())/np.linalg.norm(ref.todense())); assert err<1e-8,err
-            else: err=out.distance(ref); assert err<2e-6,err
+            err=float(np.linalg.norm(dense(out)-ref_dense)/np.linalg.norm(ref_dense)); assert err<1e-8,err
             ed=float(abs(out.expectation(op)-e0)); assert ed<1e-8,ed
             assert list(out.bond_dims)==list(ref.bond_dims)
             checks[mode]={'state_metric':err,'energy_difference':ed,'bond_dims':list(map(int,out.bond_dims))}
