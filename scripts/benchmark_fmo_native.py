@@ -84,10 +84,12 @@ class TimedDynamics(OriginalDynamics):
 
     def start_native(self):
         from renormalizer._core.engine import NativeMps
+        from renormalizer._core import engine
         start = time.perf_counter()
         self.native = NativeMps.from_python(self.latest_mps, self.mpo, 0)
         self.native.context.synchronize()
         report["native_import_seconds"] = time.perf_counter() - start
+        report["native_binary_sha256"] = hashlib.sha256(Path(engine.native.__file__).read_bytes()).hexdigest()
 
     def init_mps(self):
         state = super().init_mps()

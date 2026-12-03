@@ -513,6 +513,7 @@ void MpsEngine::set_site(size_t i, const Tensor &value) {
                                              target, false);
 }
 double MpsEngine::norm() const {
+    std::lock_guard<std::recursive_mutex> lock(context->mutex);
     Tensor e(context, {1, 1}, DType::c128, true);
     Complex one = 1;
     e.copy_from_host(&one);
@@ -528,6 +529,7 @@ double MpsEngine::norm() const {
     return std::sqrt(std::max(0.0, z.real()));
 }
 std::vector<Tensor> MpsEngine::export_sites() const {
+    std::lock_guard<std::recursive_mutex> lock(context->mutex);
     std::vector<Tensor> out;
     for (size_t i = 0; i < sites.size(); ++i)
         out.push_back(site(i));

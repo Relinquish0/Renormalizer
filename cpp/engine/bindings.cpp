@@ -214,12 +214,25 @@ PYBIND11_MODULE(_engine, m) {
         .def("clone", &MpsEngine::clone)
         .def("norm", &MpsEngine::norm, py::call_guard<py::gil_scoped_release>())
         .def("export_sites", &MpsEngine::export_sites, py::call_guard<py::gil_scoped_release>())
-        .def_property_readonly("bonds", [](const MpsEngine &s) { return s.bonds; })
-        .def_property_readonly("center", [](const MpsEngine &s) { return s.center; })
-        .def_property_readonly("to_right", [](const MpsEngine &s) { return s.to_right; })
+        .def_property_readonly("bonds", [](const MpsEngine &s) {
+            std::lock_guard<std::recursive_mutex> lock(s.context->mutex);
+            return s.bonds;
+        })
+        .def_property_readonly("center", [](const MpsEngine &s) {
+            std::lock_guard<std::recursive_mutex> lock(s.context->mutex);
+            return s.center;
+        })
+        .def_property_readonly("to_right", [](const MpsEngine &s) {
+            std::lock_guard<std::recursive_mutex> lock(s.context->mutex);
+            return s.to_right;
+        })
         .def_property_readonly("last_iterations",
-                               [](const MpsEngine &s) { return s.last_iterations; })
+                               [](const MpsEngine &s) {
+            std::lock_guard<std::recursive_mutex> lock(s.context->mutex);
+            return s.last_iterations;
+        })
         .def_property_readonly("storage_elements", [](const MpsEngine &s) {
+            std::lock_guard<std::recursive_mutex> lock(s.context->mutex);
             size_t n = 0;
             for (auto &t : s.sites)
                 n += t.stored_elements();

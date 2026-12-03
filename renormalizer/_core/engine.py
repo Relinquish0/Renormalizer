@@ -1,5 +1,6 @@
 """Explicit ownership boundary for the optional native tensor-network engine."""
 import importlib
+import threading
 import numpy as np
 
 try:
@@ -29,6 +30,9 @@ class NativeMps:
     Local operators, QR, Krylov and the entire two-way PS sweep execute in C++.
     Python remains responsible for model construction and optional observables.
     """
+    def __init__(self):
+        self._lock = threading.RLock()
+
     @classmethod
     def from_python(cls,mps,mpo,device=0):
         core=require()
@@ -62,25 +66,32 @@ class NativeMps:
         return obj
 
     def copy(self):
-        out=type(self)(); out.context=self.context; out.template=self.template
-        out.coeff=self.coeff; out.physical_shapes=self.physical_shapes; out.state=self.state.clone()
+        with self._lock:
+            out=type(self)(); out.context=self.context; out.template=self.template
+            out.coeff=self.coeff; out.physical_shapes=self.physical_shapes; out.state=self.state.clone()
         return out
 
     def step(self,dt):
-        self.state.step(complex(dt))
-        if np.iscomplex(dt): self.coeff/=abs(self.coeff)
+        with self._lock:
+            self.state.step(complex(dt))
+            if np.iscomplex(dt): self.coeff/=abs(self.coeff)
         return self
 
     def evolve(self,dt): return self.copy().step(dt)
 
     def to_python(self):
+        # Freeze both the coefficient and native state at one step boundary.
+        # The native clone shares immutable site blocks until either state steps.
+        with self._lock:
+            state = self.state.clone()
+            coeff = self.coeff
         out=self.template.metacopy()
-        out.qn=[np.asarray(x,dtype=int) for x in self.state.bonds]
-        out.qnidx=self.state.center; out.to_right=self.state.to_right; out.coeff=self.coeff
-        for i,value in enumerate(self.state.export_sites()):
+        out.qn=[np.asarray(x,dtype=int) for x in state.bonds]
+        out.qnidx=state.center; out.to_right=state.to_right; out.coeff=coeff
+        for i,value in enumerate(state.export_sites()):
             a=value.to_numpy(); out[i]=a.reshape((a.shape[0],)+self.physical_shapes[i]+(a.shape[-1],))
         from scipy import stats
-        if self.state.last_iterations: out.evolve_config.stat=stats.describe(self.state.last_iterations)
+        if state.last_iterations: out.evolve_config.stat=stats.describe(state.last_iterations)
         return out
 
 

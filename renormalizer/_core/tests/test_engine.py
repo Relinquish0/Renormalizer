@@ -254,3 +254,35 @@ def test_failed_local_solve_restores_state():
         state.step(0.1)
     assert (state.state.center,state.state.to_right)==(center,direction)
     for a,b in zip(before,state.state.export_sites()): np.testing.assert_array_equal(a,b.to_numpy())
+
+
+def test_snapshot_during_background_steps():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    model=Model([BasisHalfSpin(i) for i in range(6)],heisenberg_ops(6))
+    initial=Mps.random(model,0,8)
+    initial.evolve_config=EvolveConfig(EvolveMethod.tdvp_ps)
+    initial.coeff=2+1j
+    operator=Mpo(model)
+    state=NativeMps.from_python(initial,operator,0)
+    reference=initial.copy()
+    expected=[reference.todense()*reference.coeff]
+    for _ in range(8):
+        reference=reference.evolve(operator,-0.01j)
+        expected.append(reference.todense()*reference.coeff)
+    started=Event()
+    def advance():
+        started.set()
+        for _ in range(8): state.step(-0.01j)
+    snapshots=[]
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future=pool.submit(advance)
+        started.wait()
+        for _ in range(8): snapshots.append(state.to_python())
+        future.result()
+    for snapshot in snapshots:
+        assert snapshot.check_left_canonical() or snapshot.check_right_canonical()
+        assert abs(snapshot.mp_norm-1)<1e-10
+        assert np.isclose(abs(snapshot.coeff),1) or np.isclose(abs(snapshot.coeff),np.sqrt(5))
+        value=snapshot.todense()*snapshot.coeff
+        assert min(np.linalg.norm(value-target) for target in expected)<1e-9
