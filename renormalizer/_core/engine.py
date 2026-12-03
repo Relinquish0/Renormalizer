@@ -29,7 +29,7 @@ def charges(values):
     return array.astype(np.int64, copy=False).tolist()
 
 
-def configure_reference_arithmetic(context, flags=63):
+def configure_reference_arithmetic(context, flags=127):
     """Pinned CUDA arithmetic adapter; no Python calls occur during a sweep."""
     from pathlib import Path
     import cupy as cp
@@ -42,7 +42,7 @@ def configure_reference_arithmetic(context, flags=63):
     libraries = list((Path(np.__file__).parent.parent/'numpy.libs').glob('libopenblas64_*.so'))
     if len(libraries) != 1:
         raise NotImplementedError('reference arithmetic requires the NumPy ILP64 OpenBLAS wheel')
-    require().configure_reference_runtime(cub.__file__, str(libraries[0]))
+    require().configure_reference_runtime(cub.__file__, str(libraries[0]), np.core._multiarray_umath.__file__)
     context.set_reference_flags(flags)
 
 
@@ -78,6 +78,8 @@ class NativeMps:
         if arithmetic not in ('standard', 'reference'):
             raise ValueError('native arithmetic must be standard or reference')
         if arithmetic == 'reference':
+            if mps.is_mpdm:
+                raise NotImplementedError('reference arithmetic currently supports singleset MPS')
             configure_reference_arithmetic(obj.context)
         obj.template = mps.metacopy()
         obj.coeff = mps.coeff
@@ -111,6 +113,9 @@ class NativeMps:
             int(mps.qnidx),
             bool(mps.to_right),
         )
+        if arithmetic == 'reference':
+            from .reference_plans import install_mps_plans
+            obj.reference_plan_count = install_mps_plans(obj.context, mps, mpo)
         return obj
 
     def copy(self):

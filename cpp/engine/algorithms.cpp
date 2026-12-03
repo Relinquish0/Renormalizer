@@ -63,6 +63,7 @@ BlockSparseTensor BlockSparseTensor::from_dense(const Tensor &a, std::vector<Cha
         throw std::invalid_argument("block metadata rank mismatch");
     BlockSparseTensor out;
     out.shape = a.shape;
+    if(a.context()->reference_flags & 64)out.preferred_strides=a.strides;
     out.axes = labels;
     out.flows = signs;
     out.total = target;
@@ -105,6 +106,7 @@ BlockSparseTensor BlockSparseTensor::from_dense(const Tensor &a, std::vector<Cha
 }
 Tensor BlockSparseTensor::dense() const {
     Tensor out(context, shape, dtype, true);
+    if(!preferred_strides.empty())out.strides=preferred_strides;
     for (auto &b : blocks)
         scatter(out, b.values, b.indices);
     return out;
@@ -184,7 +186,16 @@ BlockSparseTensor BlockSparseTensor::contract(const BlockSparseTensor &b, Shape 
         }
     return out;
 }
+LocalOperator::LocalOperator(Tensor l,Tensor r,Tensor w):bond(!w.storage) {
+    if(l.context()->reference_flags & 64) {
+        reference=reference_local_operator(l,r,w);
+    } else {
+        left=l;right=r.transpose({1,2,0}).packed();
+        if(!bond)mpo=w.transpose({0,2,1,3}).packed();
+    }
+}
 Tensor LocalOperator::apply(const Tensor &x) const {
+    if(reference)return reference->apply(x);
     if (bond) {
         if (x.shape.size() != 2)
             throw std::invalid_argument("bond operator expects matrix");
@@ -285,7 +296,7 @@ std::vector<Complex> exponential_coefficients(const std::vector<double> &alpha,
     if (reference) {
         std::vector<Complex> projected(n);
         for(int col=0; col<n; ++col)
-            projected[col] = (norm * std::exp(dt * eigenvalues[col])) * z[col*n];
+            projected[col] = (norm * reference_exp(dt * eigenvalues[col])) * z[col*n];
         return reference_weight_product(z, projected);
     }
     for (int row = 0; row < n; ++row)
@@ -313,12 +324,13 @@ KrylovResult krylov(const Operator &op, const Tensor &input, Complex dt, int blo
     size_t capacity = block_size;
     Tensor workspace(input.context(), {int64_t(capacity), int64_t(input.size())}, input.dtype);
     basis.push_back(basis_row(workspace, 0, input.shape));
-    if(input.context()->reference_flags & 4) reference_divide(basis[0], input, norm);
+    if(input.context()->reference_flags & 4) reference_divide(basis[0], input.packed(), norm);
     else assign_scaled(basis[0], input, 1 / norm);
     std::vector<double> alpha, beta;
     Tensor previous;
     for (size_t j = 0; j < input.size(); ++j) {
         Tensor w = op.apply(basis[j]);
+        if(input.context()->reference_flags & 64)w=w.packed();
         double a = w.dot(basis[j]).real();
         if (!std::isfinite(a))
             throw std::runtime_error("nonfinite Krylov alpha");
@@ -471,6 +483,16 @@ QRResult qn_qr(const Tensor &a, const Charges &left, const Charges &right, const
 }
 Tensor environment(const Tensor &e, const Tensor &state, const Tensor &w, bool left) {
     auto bra = state.conjugate();
+    if(state.context()->reference_flags & 64) {
+        if(left) {
+            auto a=reference_einsum("abc,adf->bcdf",{e,bra});
+            auto b=reference_einsum("bcdf,bdeg->cfeg",{a,w});
+            return reference_einsum("cfeg,ceh->fgh",{b,state}).packed();
+        }
+        auto a=reference_einsum("fda,abc->fdbc",{bra,e});
+        auto b=reference_einsum("fdbc,gdeb->fcge",{a,w});
+        return reference_einsum("fcge,hec->fgh",{b,state}).packed();
+    }
     if (left) {
         auto a = contract(e, bra, {0}, {0});
         auto b = contract(a, w, {0, 2}, {0, 1});

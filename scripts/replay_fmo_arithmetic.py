@@ -7,6 +7,7 @@ import numpy as np
 import cupy as cp
 from scipy.linalg import eigh_tridiagonal
 from renormalizer._core.engine import require, configure_reference_arithmetic
+from renormalizer._core.reference_plans import install_plan,SITE
 from renormalizer.mps.hop_expr import hop_expr
 from renormalizer.mps.svd_qn import svd_qn
 from renormalizer.lib import expm_krylov
@@ -36,7 +37,8 @@ for n in [2,7,9,17]:
     alpha=random.randn(n)*0.01;beta=random.rand(n-1)*0.01
     w,u=eigh_tridiagonal(alpha,beta)
     expected=u@(1.123*np.exp(-80j*w)*u[0])
-    primitive.append(dict(n=n,weights=error(core._krylov_weights(alpha,beta,1.123,-80j,True),expected)))
+    primitive.append(dict(n=n,weights=error(core._krylov_weights(alpha,beta,1.123,-80j,True),expected),
+        blas_weights=error(core._reference_weight_product(u.ravel(order='F'),1.123*np.exp(-80j*w)*u[0]),expected)))
 (args.output/'primitives.json').write_text(json.dumps(primitive,indent=2))
 print(json.dumps(primitive,indent=2),flush=True)
 
@@ -51,9 +53,10 @@ for index in [0,2,4,6,8,10,14,18,22]:
     system=str(sample['system']);direction=system=='L'
     ref=svd_qn(expected,left,right,total,QR=True,system=system,full_matrices=False)
     refbasis=ref[0] if direction else ref[2]
-    operator=core.LocalOperator(t(sample['left']),t(sample['right']),t(sample['mpo']))
-    for flags in [0,1,2,4,8,16,32,63]:
+    install_plan(ctx,SITE,[sample['left'].shape,sample['mpo'].shape,sample['right'].shape,shape])
+    for flags in [0,1,2,4,8,16,32,63,127]:
         ctx.set_reference_flags(flags)
+        operator=core.LocalOperator(t(sample['left']),t(sample['right']),t(sample['mpo']))
         value,iterations=core.krylov(operator,t(initial),complex(sample['dt']))
         actual=value.to_numpy()
         u,_,v,_=core.qn_qr(value,left.reshape(-1,len(total)).tolist(),right.reshape(-1,len(total)).tolist(),total.tolist(),direction)

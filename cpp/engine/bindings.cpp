@@ -158,6 +158,14 @@ PYBIND11_MODULE(_engine, m) {
         });
     m.def("contract", &reno::contract, py::call_guard<py::gil_scoped_release>());
     m.def("configure_reference_runtime",&configure_reference_runtime);
+    m.def("_register_reference_plan",[](std::shared_ptr<Context> context,std::string equation,std::vector<Shape> shapes,
+            std::vector<std::tuple<int,int,Shape,Shape,Shape>> definitions){
+        std::lock_guard<std::recursive_mutex> lock(context->mutex);
+        std::vector<ReferenceStep> steps;
+        for(auto& x:definitions)steps.push_back({std::get<0>(x),std::get<1>(x),std::get<2>(x),std::get<3>(x),std::get<4>(x)});
+        context->reference_plans[{equation,shapes}]=steps;
+    });
+    m.def("_reference_weight_product",&reference_weight_product);
     m.def("_krylov_weights",&exponential_coefficients,py::arg("alpha"),py::arg("beta"),
           py::arg("norm"),py::arg("dt"),py::arg("reference")=false);
     m.def("_reference_divide",[](const Tensor&a,double b){Tensor out(a.context(),a.shape,a.dtype);reference_divide(out,a,b);return out;});
