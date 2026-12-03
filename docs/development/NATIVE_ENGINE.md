@@ -67,6 +67,8 @@ else:
 the previous native state. `to_python()` never returns writable aliases into
 that state. The imported MPS must have its canonical/QN center at the endpoint
 consistent with its sweep direction. Initial forbidden-QN entries are rejected.
+Snapshots freeze the state, QN metadata and coefficient at one step boundary;
+the facade serializes its `step`, `copy` and snapshot capture operations.
 
 Each Context owns its CUDA stream and a bounded allocation cache (512 MiB).
 Views keep their Storage and Context alive. CUDA import copies and synchronizes
@@ -137,4 +139,7 @@ against the original example's behavior under its original Lanczos assumptions,
 not a validation that the example Hamiltonian is Hermitian. Separate Hermitian
 models test the native numerical implementation.
 
-Full-run measurements and artifact checksums are recorded after completion.
+The first full FMO test did not pass long-trajectory numerical acceptance;
+see [measurements and diagnosis](NATIVE_FMO_RESULTS.md). The
+[pyTTN source review](PYTTN_NATIVE_REVIEW.md) distinguishes transferable
+storage/execution patterns from changes to the numerical algorithm.
