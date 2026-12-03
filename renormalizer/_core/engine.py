@@ -31,6 +31,8 @@ def charges(values):
 
 def configure_reference_arithmetic(context, flags=127):
     """Pinned CUDA arithmetic adapter; no Python calls occur during a sweep."""
+    if not hasattr(require(),'configure_reference_runtime') or not hasattr(context,'set_reference_flags'):
+        raise RuntimeError('Rebuild the native extension with RENO_REFERENCE_ARITHMETIC=ON')
     from pathlib import Path
     import cupy as cp
     from cupy.cuda import cub
@@ -50,7 +52,7 @@ def configure_reference_arithmetic(context, flags=127):
 
 def _import_owned_array(value, context):
     array = np.asarray(value, dtype=np.complex128)
-    if context.reference_flags & 64 and array.flags.f_contiguous and not array.flags.c_contiguous:
+    if getattr(context,'reference_flags',0) & 64 and array.flags.f_contiguous and not array.flags.c_contiguous:
         axes = tuple(reversed(range(array.ndim)))
         return require().Tensor.from_numpy(array.transpose(axes), context).transpose(axes)
     return require().Tensor.from_numpy(array, context)

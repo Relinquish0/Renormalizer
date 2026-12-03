@@ -33,6 +33,7 @@ if(RENO_BUILD_CUDA_ENGINE)
         target_include_directories(_engine PRIVATE "${RENO_CUPY_INCLUDE}")
         target_compile_definitions(_engine PRIVATE RENO_REFERENCE_ARITHMETIC)
         target_link_libraries(_engine PRIVATE ${CMAKE_DL_LIBS})
+        install(FILES engine/LICENSE.cupy-reference DESTINATION renormalizer/_core)
     endif()
     target_compile_features(_engine PRIVATE cxx_std_17)
     set_target_properties(_engine PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON

@@ -36,3 +36,4 @@ dist/
 *.so
 *.pyd
 /renormalizer/_core/LICENSE.krylov
+/renormalizer/_core/LICENSE.cupy-reference
