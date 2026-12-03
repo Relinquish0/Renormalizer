@@ -46,6 +46,14 @@ def configure_reference_arithmetic(context, flags=127):
     context.set_reference_flags(flags)
 
 
+def _import_owned_array(value, context):
+    array = np.asarray(value, dtype=np.complex128)
+    if context.reference_flags & 64 and array.flags.f_contiguous and not array.flags.c_contiguous:
+        axes = tuple(reversed(range(array.ndim)))
+        return require().Tensor.from_numpy(array.transpose(axes), context).transpose(axes)
+    return require().Tensor.from_numpy(array, context)
+
+
 class NativeMps:
     """Owned native state. to_python() exports a copy, never a writable alias.
 
@@ -90,10 +98,10 @@ class NativeMps:
         sigma = []
         for i, (site, op) in enumerate(zip(mps, mpo)):
             shape = site.shape
-            data = np.ascontiguousarray(
+            data = np.asarray(
                 site.array.reshape(shape[0], -1, shape[-1]), dtype=np.complex128
             )
-            tensors.append(core.Tensor.from_numpy(data, obj.context))
+            tensors.append(_import_owned_array(data, obj.context))
             w = np.asarray(op.array, dtype=np.complex128)
             if len(shape) == 4:
                 ancilla = shape[2]
@@ -102,7 +110,7 @@ class NativeMps:
                 )
             elif len(shape) != 3:
                 raise NotImplementedError("only MPS and MpDm physical layouts are supported")
-            operators.append(core.Tensor.from_numpy(np.ascontiguousarray(w), obj.context))
+            operators.append(_import_owned_array(w, obj.context))
             sigma.append(charges(np.asarray(mps._get_sigmaqn(i)).reshape(-1, len(mps.qntot))))
         obj.state = core.MpsEngine(
             tensors,

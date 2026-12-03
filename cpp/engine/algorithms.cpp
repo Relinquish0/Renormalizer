@@ -63,7 +63,17 @@ BlockSparseTensor BlockSparseTensor::from_dense(const Tensor &a, std::vector<Cha
         throw std::invalid_argument("block metadata rank mismatch");
     BlockSparseTensor out;
     out.shape = a.shape;
-    if(a.context()->reference_flags & 64)out.preferred_strides=a.strides;
+    if((a.context()->reference_flags & 64) && !a.contiguous()) {
+        // Match the CPU Matrix -> CuPy boundary: preserve genuinely F-order
+        // arrays, but materialize arbitrary NumPy views in C order.
+        bool fortran=true;int64_t stride=1;Shape canonical(a.shape.size());
+        for(size_t i=0;i<a.shape.size();++i){
+            canonical[i]=stride;
+            if(a.shape[i]>1 && a.strides[i]!=stride)fortran=false;
+            stride*=a.shape[i];
+        }
+        if(fortran)out.preferred_strides=canonical;
+    }
     out.axes = labels;
     out.flows = signs;
     out.total = target;
@@ -529,7 +539,7 @@ MpsEngine::MpsEngine(std::vector<Tensor> values, std::vector<Tensor> operators,
         set_site(i, values[i]);
         if (!allclose(values[i], sites[i].dense(), 0, 0))
             throw std::invalid_argument("initial MPS contains forbidden QN entries");
-        mpo.push_back(operators[i].clone());
+        mpo.push_back((context->reference_flags & 64)?reference_clone_layout(operators[i]):operators[i].clone());
     }
 }
 void MpsEngine::set_site(size_t i, const Tensor &value) {
