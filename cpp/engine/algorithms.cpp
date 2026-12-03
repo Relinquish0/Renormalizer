@@ -11,8 +11,9 @@
 
 namespace reno {
 extern "C" {
-void dstev_(const char *, const int *, double *, double *, double *, const int *, double *, int *,
-            size_t);
+void dstemr_(const char *, const char *, const int *, double *, double *, const double *,
+             const double *, const int *, const int *, int *, double *, double *, const int *,
+             const int *, int *, int *, double *, const int *, int *, const int *, int *, size_t, size_t);
 void zgeqrf_(const int *, const int *, Complex *, const int *, Complex *, Complex *, const int *,
              int *);
 void zungqr_(const int *, const int *, const int *, Complex *, const int *, const Complex *,
@@ -265,19 +266,25 @@ Tensor GraphOperator::apply(const Tensor &x) const {
 static std::vector<Complex> exponential_coefficients(const std::vector<double> &alpha,
                                                      const std::vector<double> &beta, double norm,
                                                      Complex dt) {
-    int n = int(alpha.size()), info = 0, ld = n;
+    int n = int(alpha.size()), info = 0, ld = n, count = 0, il = 0, iu = 0, tryrac = 1;
     auto d = alpha;
-    std::vector<double> e(std::max(1, n - 1)), z(size_t(n) * n), work(std::max(1, 2 * n - 2));
+    // Match SciPy 1.10 eigh_tridiagonal(select='a', lapack_driver='auto').
+    int lwork = std::max(1, 18*n), liwork = std::max(1, 10*n);
+    std::vector<double> e(n), eigenvalues(n), z(size_t(n) * n), work(lwork);
+    std::vector<int> isuppz(2*n), iwork(liwork);
     for (int i = 0; i < n - 1; ++i)
         e[i] = beta[i];
-    char job = 'V';
-    dstev_(&job, &n, d.data(), e.data(), z.data(), &ld, work.data(), &info, 1);
-    if (info)
+    char job = 'V', range = 'A';
+    double vl = 0, vu = 0;
+    dstemr_(&job, &range, &n, d.data(), e.data(), &vl, &vu, &il, &iu, &count,
+            eigenvalues.data(), z.data(), &ld, &n, isuppz.data(), &tryrac,
+            work.data(), &lwork, iwork.data(), &liwork, &info, 1, 1);
+    if (info || count != n)
         throw std::runtime_error("tridiagonal eigensolver failed: " + std::to_string(info));
     std::vector<Complex> weights(n);
     for (int row = 0; row < n; ++row)
         for (int col = 0; col < n; ++col)
-            weights[row] += z[row + col * n] * (norm * std::exp(dt * d[col]) * z[col * n]);
+            weights[row] += z[row + col * n] * (norm * std::exp(dt * eigenvalues[col]) * z[col * n]);
     return weights;
 }
 static Tensor basis_row(const Tensor &workspace, size_t row, const Shape &shape) {
