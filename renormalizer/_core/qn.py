@@ -80,6 +80,13 @@ def get_qn_layout(left,right,total,backend='auto'):
     for x in (left,right,total):
         if not isinstance(x,np.ndarray) or x.dtype.kind!='i': raise TypeError('signed integer QN metadata required')
         arrays.append(np.asarray(x,dtype=np.int64))
+    # Do not silently reinterpret overflow of legacy narrow-integer arithmetic.
+    arithmetic_dtype=np.result_type(left.dtype,total.dtype)
+    if arithmetic_dtype.itemsize<8 and left.ndim==2 and total.ndim==1 and left.shape[1]==len(total) and len(left):
+        limit=np.iinfo(arithmetic_dtype)
+        for i,target in enumerate(total):
+            if int(target)-int(left[:,i].max())<limit.min or int(target)-int(left[:,i].min())>limit.max:
+                raise OverflowError('QN complement overflows input integer dtype')
     left,right,total=arrays
     if left.ndim!=2 or right.ndim!=2 or total.ndim!=1 or len(total)==0 or left.shape[1]!=len(total) or right.shape[1]!=len(total):
         raise ValueError('incompatible QN dimensions')
@@ -96,7 +103,11 @@ def decomposition_layout(coef,left,right,total):
         return None
     if mode!='python' and (coef.dtype not in _DTYPES or not coef.dtype.isnative):
         raise TypeError('unsupported QN coefficient dtype')
-    return get_qn_layout(left,right,total,mode)
+    try:
+        return get_qn_layout(left,right,total,mode)
+    except OverflowError:
+        if mode=='auto': return None
+        raise
 
 
 def clear_qn_cache(): _cached_layout.cache_clear()

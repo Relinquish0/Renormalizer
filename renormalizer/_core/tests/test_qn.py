@@ -5,7 +5,7 @@ import renormalizer
 import numpy as np
 import pytest
 from renormalizer._core import qn
-from renormalizer.mps.svd_qn import svd_qn, optimized_svd
+from renormalizer.mps.svd_qn import svd_qn
 
 MODES=['indexed']+(['native'] if qn.qn_native_available() else [])
 DTYPES=[np.float32,np.float64,np.complex64,np.complex128]
@@ -37,7 +37,7 @@ def test_decomposition_contract(monkeypatch,mode,dtype,method,full):
     # Exact arrays are expected: only byte copying/indexing changed, not LAPACK.
     for x,y in zip(ref,out): np.testing.assert_array_equal(x,y)
     if method=='svd':
-        u,s,ql,v,sv,qr=out; k=len(s) if not full else min(a.shape)
+        u,s,ql,v,sv,qr=out
         reconstructed=(u[:,:min(len(s),len(sv))]*s[:min(len(s),len(sv))])@v[:,:min(len(s),len(sv))].T
         # Full rectangular output has separately padded U/V columns. Compare
         # primary sector columns via reference output, not an assumed alignment
@@ -51,8 +51,9 @@ def test_decomposition_contract(monkeypatch,mode,dtype,method,full):
 
 @pytest.mark.parametrize('mode',MODES)
 @pytest.mark.parametrize('shape',[(24,3),(3,24)])
-def test_optimized_nullspace_order(monkeypatch,mode,shape):
-    a,l,r,t=inputs(np.float64,shape,False)
+@pytest.mark.parametrize('dtype',[np.float64,np.complex128])
+def test_optimized_nullspace_order(monkeypatch,mode,shape,dtype):
+    a,l,r,t=inputs(dtype,shape,False)
     monkeypatch.setenv('RENO_QN_BACKEND','python'); np.random.seed(31)
     ref=svd_qn(a,l,r,t,full_matrices=True,opt_full_matrices=True)
     next_ref=np.random.random()
@@ -105,7 +106,7 @@ def test_snapshot_cache_and_ownership(mode):
 def test_errors_and_empty(monkeypatch,mode):
     a,l,r,t=inputs(); p=qn.get_qn_layout(l,r,t,mode)
     with pytest.raises(ValueError): p.gather(a[:1])
-    with pytest.raises(TypeError): p.gather(a.astype(int))
+    with pytest.raises(TypeError): p.gather(a.real.astype(int))
     with pytest.raises(ValueError): p.assemble([], 'L',False)
     blocks=p.gather(a)
     with pytest.raises(ValueError): p.assemble(blocks,'bad',False)
@@ -144,4 +145,26 @@ def test_degenerate_spectra_and_sector_order(monkeypatch,mode):
     r=-l; t=np.zeros(2,dtype=np.int64); a=np.eye(8,dtype=np.complex128)
     monkeypatch.setenv('RENO_QN_BACKEND','python'); ref=svd_qn(a,l,r,t,full_matrices=False)
     monkeypatch.setenv('RENO_QN_BACKEND',mode); out=svd_qn(a,l,r,t,full_matrices=False)
+    for x,y in zip(ref,out): np.testing.assert_array_equal(x,y)
+
+
+@pytest.mark.parametrize('mode',MODES)
+def test_cache_bounds_and_overflow(mode):
+    qn.clear_qn_cache()
+    for i in range(70): qn.get_qn_layout(np.array([[i]]),np.array([[-i]]),np.array([0]),mode)
+    assert qn.qn_cache_info()['currsize']==64
+    qn.clear_qn_cache()
+    left=np.zeros((5000,2),dtype=np.int64); right=np.zeros((1,2),dtype=np.int64); total=np.zeros(2,dtype=np.int64)
+    assert qn.get_qn_layout(left,right,total,mode) is not qn.get_qn_layout(left,right,total,mode)
+    assert qn.qn_cache_info()['currsize']==0
+    for dtype in (np.int32,np.int64):
+        limit=np.iinfo(dtype)
+        with pytest.raises(OverflowError):
+            qn.get_qn_layout(np.array([[1]],dtype=dtype),np.array([[limit.max]],dtype=dtype),np.array([limit.min],dtype=dtype),mode)
+
+
+def test_auto_unsupported_metadata(monkeypatch):
+    a,l,r,t=inputs()
+    monkeypatch.setenv('RENO_QN_BACKEND','python'); ref=svd_qn(a,l.astype(float),r.astype(float),t.astype(float),full_matrices=False)
+    monkeypatch.setenv('RENO_QN_BACKEND','auto'); out=svd_qn(a,l.astype(float),r.astype(float),t.astype(float),full_matrices=False)
     for x,y in zip(ref,out): np.testing.assert_array_equal(x,y)

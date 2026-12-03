@@ -10,7 +10,7 @@ import time
 import renormalizer
 import numpy as np
 import mkl
-from renormalizer import _core, BasisHalfSpin, Model, Mps, Mpo
+from renormalizer import _core, BasisHalfSpin, Model, Mps, Mpo, Op
 from renormalizer._core.qn import get_qn_layout, clear_qn_cache, qn_cache_info, qn_native_available
 from renormalizer.mps.svd_qn import svd_qn
 from renormalizer.model import Phonon,Mol,HolsteinModel
@@ -84,10 +84,18 @@ def main():
                 layout_times[mode]=timings
             result['cases'][-1]['cold_layout_seconds']=layout_times; save()
     # End-to-end baseline with the path-cache improvement held fixed in all modes.
-    for label in ('spin12','holstein3'):
+    for label in ('spin12','spin12_u1','holstein3'):
         if label=='spin12':
             basis=[BasisHalfSpin(i) for i in range(12)]; terms=heisenberg_ops(12)
             model=Model(basis,terms); qntot=0; m=16
+        elif label=='spin12_u1':
+            basis=[BasisHalfSpin(i,sigmaqn=[0,1]) for i in range(12)]
+            terms=[]
+            for i in range(11):
+                terms.extend([Op('sigma_z sigma_z',[i,i+1],0.25,qn=[0,0]),
+                              Op('sigma_+ sigma_-',[i,i+1],0.5,qn=[-1,1]),
+                              Op('sigma_- sigma_+',[i,i+1],0.5,qn=[1,-1])])
+            model=Model(basis,terms); qntot=6; m=32
         else:
             ph=Phonon.simple_phonon(Quantity(1),Quantity(1),2)
             model=HolsteinModel([Mol(Quantity(0),[ph])]*3,Quantity(1),3)
@@ -109,13 +117,19 @@ def main():
                     for mode in ('indexed','native'):
                         d=dense(values[mode]); err=float(np.linalg.norm(d-ref)/np.linalg.norm(ref))
                         assert err<1e-9,err
+                        assert list(values[mode].bond_dims)==list(values['python'].bond_dims)
                         energy=float(abs(values[mode].expectation(op)-values['python'].expectation(op)))
                         assert energy<1e-9,energy
-                        checks[mode]={'state_error':err,'energy_difference':energy,
+                        forbidden=0.0
+                        if label=='spin12_u1':
+                            mask=np.array([bin(i).count('1')==qntot for i in range(2**12)])
+                            forbidden=float(np.linalg.norm(d[~mask])); assert forbidden<1e-12,forbidden
+                        checks[mode]={'state_error':err,'energy_difference':energy,'forbidden_qn_norm':forbidden,
+                                     'final_bond_dims':list(map(int,values[mode].bond_dims)),
                                      'energy_drift':float(abs(values[mode].expectation(op)-e0)),
                                      'norm_difference':float(abs(np.linalg.norm(d)-np.linalg.norm(ref)))}
                     return checks
-                measure('{}_{}_{}'.format(kind,label,method.name),run,check,{'steps':3,'dt':0.01,'m':m,'qntot':qntot,'includes_copy':True})
+                measure('{}_{}_{}'.format(kind,label,method.name),run,check,{'steps':3,'dt':0.01,'m':m,'qntot':qntot,'input_bond_dims':list(map(int,state.bond_dims)),'includes_copy':True})
     result['complete']=True; save()
 
 
