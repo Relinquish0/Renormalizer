@@ -52,10 +52,11 @@ exec(compile(tree,str(example),'exec'),scope)
 job=scope['ct']; reference=job.latest_mps.to_complex()
 native=NativeMps.from_python(reference,job.mpo,0)
 perturbed=reference.copy()
-# Perturb one allowed entry at a center by 1e-14 relative to its amplitude.
+# Add a 1e-14 orthogonal perturbation to an allowed, initially populated entry.
 site=perturbed[perturbed.qnidx].array.copy()
-index=np.unravel_index(np.argmax(np.abs(site)),site.shape)
-site[index]*=1+1e-14
+nonzero=np.flatnonzero(np.abs(site.ravel())>0)
+index=np.unravel_index(nonzero[np.argmin(np.abs(site.ravel()[nonzero]))],site.shape)
+site[index]+=1e-14*(1+1j)/np.sqrt(2)
 perturbed[perturbed.qnidx]=site
 perturbed.normalize('mps_only')
 
@@ -66,7 +67,7 @@ def difference(a,b):
     return float(delta.mp_norm)
 
 
-records=[]
+records=[dict(step=0,reference_perturbation_error=difference(reference,perturbed))]
 reference_iterations=[]
 original_krylov=mps_module.expm_krylov
 def tracked(*a,**kw):
