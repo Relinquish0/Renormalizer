@@ -4,6 +4,8 @@
 原 Python 与 C++ 在同一分配中依次完成 250 步。**C++ 路径没有 Python 启动步骤，完整轨迹通过预设验收门槛。**
 本轮范围仅为 singleset；没有推进 Multiset 功能。
 
+后续 chi=32 / 128 的完整配对测量见 [补充验证报告](FMO_CHI_SCALING.md)。
+
 ## 结果
 
 | 范围 | 原 Python | 全程 C++ | 加速 |
@@ -112,7 +114,7 @@ for _ in range(250):
 
 ```bash
 RENO_NATIVE_ARITHMETIC=reference FMO_NATIVE_STARTUP=0 FMO_REQUIRE_ALL_NATIVE=1 \
-  sbatch --partition=4V100,8V100V0,16V100 --time=02:00:00 scripts/benchmark_fmo_native.slurm
+  sbatch --partition=4V100,8V100V0 --time=02:00:00 scripts/benchmark_fmo_native.slurm
 ```
 
 也可运行 `sbatch scripts/benchmark_fmo_singleset.slurm`；该入口固定 250 步、零 Python 启动和全原生验收要求。
