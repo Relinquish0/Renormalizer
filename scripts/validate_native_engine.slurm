@@ -22,3 +22,8 @@ $PY -c 'from renormalizer._core.engine import require; require()'
 mkdir -p /org/cuhksz-shuaizhigang/zengjj/renormalizer-cpp-results/native-tests-${SLURM_JOB_ID}
 cd /org/cuhksz-shuaizhigang/zengjj/renormalizer-cpp-results/native-tests-${SLURM_JOB_ID}
 srun $PY -m pytest -x -q "$REPO/renormalizer/_core/tests/test_engine.py"
+srun $PY -m pytest -x -q "$REPO/renormalizer/tn/tests/test_multiset_ttn.py"
+RENO_MULTISET_CORE=native RENO_MULTISET_DEVICES=0 srun $PY -m pytest -x -q "$REPO/renormalizer/tn/tests/test_multiset_ttn.py"
+if [ "${SLURM_GPUS_ON_NODE:-1}" -gt 1 ]; then
+    RENO_MULTISET_CORE=native RENO_MULTISET_DEVICES=0,1 srun $PY -m pytest -x -q "$REPO/renormalizer/tn/tests/test_multiset_ttn.py" -k 'linear_tree_matches or diagonal_blocks_match or shape_canonical'
+fi
