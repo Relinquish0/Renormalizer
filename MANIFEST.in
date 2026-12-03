@@ -1,1 +1,1 @@
-recursive-include cpp *.cpp CMakeLists.txt
+recursive-include cpp *.cpp *.hpp *.cu CMakeLists.txt LICENSE*
