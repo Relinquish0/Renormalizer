@@ -19,6 +19,11 @@ CPU TDVP planning now reuses bounded, tensor-free metadata caches:
 [TTNS/MPS path-cache design and measurements](docs/development/TDVP_PATH_CACHE.md).
 Set `RENO_OE_PATH_CACHE=0` to use the uncached planning reference.
 
+Optional QN indexing/gather/recovery: [QN core](docs/development/QN_CORE.md).
+SAI single-GPU environment residency and combined validation:
+[GPU setup and results](docs/development/SAI_GPU.md).
+QN defaults to `python`, and environment storage defaults to `host`.
+
 ![logo](./doc/source/logo.png)
 
 [![CircleCI](https://circleci.com/gh/shuaigroup/Renormalizer.svg?style=svg)](https://app.circleci.com/pipelines/github/shuaigroup/Renormalizer)
