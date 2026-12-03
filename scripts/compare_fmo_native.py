@@ -1,4 +1,4 @@
-"""Validate and summarize a completed paired FMO chi=64 benchmark directory."""
+"""Validate and summarize a completed paired FMO benchmark directory."""
 import argparse
 import hashlib
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 
-def compare(root, require_all_native=False):
+def compare(root, require_all_native=False, expected_chi=64):
     reports = {
         mode: json.loads((root / mode / "result.json").read_text()) for mode in ("python", "native")
     }
@@ -26,12 +26,12 @@ def compare(root, require_all_native=False):
         if reference[key] != native[key]:
             raise ValueError("Benchmark conditions differ: " + key)
     if (reference["chi"], reference["steps"], reference["dt"], reference["sites"]) != (
-        64,
+        expected_chi,
         250,
         160,
         252,
     ):
-        raise ValueError("Final comparison requires the full original FMO chi=64 protocol")
+        raise ValueError("Final comparison requires the requested chi and the full original FMO protocol")
     trajectory = {mode: np.load(root / mode / "trajectory.npz") for mode in reports}
     errors = {}
     # Tolerances fixed before examining the full trajectory.
@@ -108,7 +108,7 @@ def compare(root, require_all_native=False):
         native_reference_startup_steps=native.get("reference_startup_steps", 0),
         executed_native_steps=native.get("executed_native_steps", native["steps"]),
         steps=250,
-        chi=64,
+        chi=expected_chi,
         gpu=reference["gpu"],
         timings=timing,
         propagation_speedup=timing["python"]["propagation_seconds"]
@@ -132,5 +132,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--require-all-native", action="store_true")
+    parser.add_argument("--expected-chi", type=int, choices=[32, 64, 128], default=64)
     args = parser.parse_args()
-    raise SystemExit(0 if compare(args.directory, args.require_all_native) else 1)
+    raise SystemExit(0 if compare(args.directory, args.require_all_native, args.expected_chi) else 1)

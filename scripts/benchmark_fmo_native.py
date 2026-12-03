@@ -1,4 +1,4 @@
-"""Run the original FMO example with chi=64, instrumented at public boundaries.
+"""Run the original FMO example at a selected chi, instrumented at public boundaries.
 
 Use this same script with an isolated baseline interpreter and the core interpreter.
 The baseline writes a frozen initial MPS, which the core run reads. No coupling,
@@ -26,6 +26,7 @@ parser.add_argument("--example", type=Path, required=True)
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--initial", type=Path, required=True)
 parser.add_argument("--steps", type=int, default=250)
+parser.add_argument("--chi", type=int, choices=[32, 64, 128], default=64)
 parser.add_argument(
     "--reference-startup-steps",
     type=int,
@@ -51,7 +52,7 @@ if b"V100" not in properties["name"]:
 
 report = dict(
     mode=args.mode,
-    chi=64,
+    chi=args.chi,
     steps=args.steps,
     dt=160,
     reference_startup_steps=args.reference_startup_steps,
@@ -235,7 +236,7 @@ for node in ast.walk(tree):
     if isinstance(node, ast.keyword) and node.arg == "max_bonddim":
         if not isinstance(node.value, ast.Constant) or node.value.value != 32:
             raise RuntimeError("Unexpected example bond dimension")
-        node.value.value = 64
+        node.value.value = args.chi
 os.chdir(args.example.parent)
 start = time.perf_counter()
 exec(
