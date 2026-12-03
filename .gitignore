@@ -35,3 +35,4 @@ dist/
 /audit-results/
 *.so
 *.pyd
+/renormalizer/_core/LICENSE.krylov
