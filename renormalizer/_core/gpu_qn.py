@@ -6,13 +6,17 @@ uses the host reference in auto mode. No approximate or randomized solver is use
 from collections import OrderedDict
 import numpy as np
 import scipy.linalg
-import cupy as cp
-import cupyx
+from renormalizer.mps.backend import USE_GPU, xp as cp
+if USE_GPU:
+    import cupyx
+else:
+    cupyx = None
 from .qn import get_qn_layout,qn_native_available
 
 
 class GPUQNContext:
     def __init__(self, mode='host', min_elements=None):
+        if not USE_GPU: raise RuntimeError('GPU QN context requires an active CuPy backend')
         if mode not in ('host','device','auto'): raise ValueError('QN mode must be host/device/auto')
         if min_elements is not None and min_elements<0: raise ValueError('min_elements must be nonnegative')
         self.mode=mode; self.min_elements=None if min_elements is None else int(min_elements)
@@ -34,7 +38,12 @@ class GPUQNContext:
         self.stats['host_calls']+=1
         result=list(svd_qn(self.download(a),l,r,t,QR=QR,system=system,
                            full_matrices=full_matrices,opt_full_matrices=opt_full_matrices))
-        for i in ((0,2) if QR else (0,1,3,4)): result[i]=self.upload(result[i])
+        if QR:
+            for i in (0,2): result[i]=self.upload(result[i])
+        else:
+            shared_spectrum=result[1] is result[4]
+            for i in (0,1,3): result[i]=self.upload(result[i])
+            result[4]=result[1] if shared_spectrum else self.upload(result[4])
         return tuple(result)
 
     def _indices(self,layout,device):

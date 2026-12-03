@@ -78,6 +78,9 @@ def main():
                 'routing':{k:v.stats for k,v in ctxs.items()}}); save()
             print('decomposition',result['decompositions'][-1]['name'],result['decompositions'][-1]['median_s'],flush=True)
 
+    # Calibration tensors must not inflate trajectory memory observations.
+    del device,outputs,ctxs,u,s,v,out,reconstructed
+    gc.collect(); sync(); cp.get_default_memory_pool().free_all_blocks()
     def select(mode):
         os.environ['RENO_GPU_TDVP']='reference' if mode=='reference' else 'resident'
         os.environ['RENO_GPU_QN']='host' if mode=='reference' else mode
@@ -113,7 +116,7 @@ def main():
             err=float(np.linalg.norm(dense(out)-ref_dense)/np.linalg.norm(ref_dense)); assert err<1e-8,err
             ed=float(abs(out.expectation(op)-e0)); assert ed<1e-8,ed
             assert list(out.bond_dims)==list(ref.bond_dims)
-            checks[mode]={'state_metric':err,'energy_difference':ed,'bond_dims':list(map(int,out.bond_dims))}
+            checks[mode]={'relative_dense_state_error':err,'energy_difference':ed,'bond_dims':list(map(int,out.bond_dims))}
         for repeat in range(5):
             for mode in modes[repeat%4:]+modes[:repeat%4]:
                 select(mode); sync(); start=time.perf_counter(); run(); sync(); samples[mode].append(time.perf_counter()-start)

@@ -1,6 +1,6 @@
 """Single-site projector-splitting sweep with temporary device-resident tensors."""
 import os
-import cupy as cp
+from renormalizer.mps.backend import USE_GPU, xp as cp
 from scipy import stats
 from renormalizer.lib import expm_krylov
 from renormalizer._core.gpu_qn import GPUQNContext
@@ -17,6 +17,7 @@ class _DeviceView:
 
 
 def evolve_ps_resident(mps,mpo,dt):
+    if not USE_GPU: raise RuntimeError('resident sweep requires an active CuPy backend')
     threshold=os.environ.get('RENO_GPU_QN_MIN_ELEMENTS')
     ctx=GPUQNContext(os.environ.get('RENO_GPU_QN','host'),None if threshold is None else int(threshold))
     state=_DeviceView([ctx.upload(x.array) for x in mps])
