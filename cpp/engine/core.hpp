@@ -1,0 +1,149 @@
+#pragma once
+#include <cuda_runtime.h>
+#include <cublas_v2.h>
+#include <cusolverDn.h>
+#include <cuComplex.h>
+#include <complex>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace reno {
+using Shape=std::vector<int64_t>;
+using Charge=std::vector<int64_t>;
+using Charges=std::vector<Charge>;
+using Complex=std::complex<double>;
+enum class DType { f32,f64,c64,c128 };
+size_t itemsize(DType);
+size_t product(const Shape&);
+void check(cudaError_t,const char*);
+void check(cublasStatus_t,const char*);
+void check(cusolverStatus_t,const char*);
+struct DeviceGuard {
+    int previous=-1;
+    explicit DeviceGuard(int device);
+    ~DeviceGuard();
+};
+struct Context {
+    int device;
+    cudaStream_t stream=nullptr;
+    cublasHandle_t blas=nullptr;
+    cusolverDnHandle_t solver=nullptr;
+    std::recursive_mutex mutex;
+    std::multimap<size_t,void*> pool;
+    size_t cached_bytes=0,live_bytes=0,peak_bytes=0,h2d_bytes=0,d2h_bytes=0,peer_bytes=0;
+    explicit Context(int device=-1);
+    ~Context();
+    void* allocate(size_t bytes,size_t& capacity);
+    void release(void*,size_t) noexcept;
+    void synchronize() const;
+};
+struct Storage {
+    std::shared_ptr<Context> context;
+    void* pointer=nullptr;
+    size_t bytes=0,capacity=0;
+    Storage(std::shared_ptr<Context>,size_t);
+    ~Storage();
+};
+struct Tensor {
+    std::shared_ptr<Storage> storage;
+    Shape shape,strides;
+    size_t offset=0;
+    DType dtype=DType::c128;
+    Tensor()=default;
+    Tensor(std::shared_ptr<Context>,Shape,DType,bool zero=false);
+    std::shared_ptr<Context> context() const { return storage->context; }
+    void* data() const { return static_cast<char*>(storage->pointer)+offset*itemsize(dtype); }
+    size_t size() const { return product(shape); }
+    size_t nbytes() const { return size()*itemsize(dtype); }
+    bool contiguous() const;
+    Tensor clone() const;
+    Tensor packed() const;
+    Tensor reshape(const Shape&) const;
+    Tensor transpose(const Shape&) const;
+    Tensor to(std::shared_ptr<Context>) const;
+    void copy_from_host(const void*);
+    void copy_to_host(void*) const;
+    Tensor conjugate() const;
+    Tensor scaled(Complex) const;
+    void axpy(Complex,const Tensor&);
+    double norm() const;
+    Complex dot(const Tensor&,bool conjugate=true) const;
+};
+Tensor contract(const Tensor&,const Tensor&,Shape,Shape);
+Tensor gather(const Tensor&,const std::vector<Shape>&);
+void scatter(Tensor&,const Tensor&,const std::vector<Shape>&);
+Tensor assemble(const std::vector<Tensor>&,const std::vector<Shape>&,int64_t rows);
+Tensor project(const std::vector<Tensor>&,const std::vector<Complex>&);
+bool allclose(const Tensor&,const Tensor&,double rtol=1e-5,double atol=1e-8);
+
+struct BlockSparseTensor {
+    Shape shape;
+    std::vector<Charges> axes;
+    Shape flows;
+    Charge total;
+    struct Block { std::vector<Charge> key; std::vector<Shape> indices; Tensor values; };
+    std::vector<Block> blocks;
+    std::shared_ptr<Context> context;
+    DType dtype;
+    BlockSparseTensor()=default;
+    static BlockSparseTensor from_dense(const Tensor&,std::vector<Charges>,Shape,Charge,bool validate=true);
+    Tensor dense() const;
+    size_t stored_elements() const;
+    BlockSparseTensor scaled(Complex) const;
+    BlockSparseTensor to(std::shared_ptr<Context>) const;
+    BlockSparseTensor contract(const BlockSparseTensor&,Shape,Shape) const;
+};
+struct Operator {
+    virtual ~Operator()=default;
+    virtual Tensor apply(const Tensor&) const=0;
+};
+struct LocalOperator:Operator {
+    Tensor left,right,mpo;
+    bool bond;
+    LocalOperator(Tensor l,Tensor r,Tensor w=Tensor()):left(l),right(r),mpo(w),bond(!w.storage){}
+    Tensor apply(const Tensor&) const override;
+};
+struct DenseOperator:Operator {
+    Tensor matrix;
+    explicit DenseOperator(Tensor t):matrix(t){}
+    Tensor apply(const Tensor& x) const override { auto out=contract(matrix,x.reshape({int64_t(x.size())}),{1},{0});return matrix.shape[0]==int64_t(x.size())?out.reshape(x.shape):out; }
+};
+struct KrylovResult { Tensor value; int iterations; };
+KrylovResult krylov(const Operator&,const Tensor&,Complex dt,int block_size=50,double rtol=1e-5,double atol=1e-8);
+struct QRResult { Tensor u,v; Charges left,right; };
+QRResult qn_qr(const Tensor&,const Charges&,const Charges&,const Charge&,bool left_system);
+Tensor environment(const Tensor&,const Tensor&,const Tensor&,bool left);
+
+struct MpsEngine {
+    std::shared_ptr<Context> context;
+    std::vector<BlockSparseTensor> sites;
+    std::vector<Tensor> mpo;
+    std::vector<Charges> bonds,physical;
+    Charge total;
+    int center;
+    bool to_right;
+    std::vector<int> last_iterations;
+    MpsEngine(std::vector<Tensor>,std::vector<Tensor>,std::vector<Charges>,std::vector<Charges>,Charge,int,bool);
+    Tensor site(size_t i) const { return sites.at(i).dense(); }
+    void set_site(size_t,const Tensor&);
+    double norm() const;
+    void step(Complex dt);
+    std::vector<Tensor> export_sites() const;
+    MpsEngine clone() const { return *this; }
+};
+
+struct BlockVector { std::vector<Tensor> parts; size_t size() const; double norm() const; Complex dot(const BlockVector&) const; BlockVector scaled(Complex) const; void axpy(Complex,const BlockVector&); };
+struct CoupledOperator {
+    struct Term { size_t target,source; std::shared_ptr<Operator> op; };
+    std::vector<Term> terms;
+    std::vector<Shape> shapes;
+    std::vector<std::shared_ptr<Context>> contexts;
+    BlockVector apply(const BlockVector&) const;
+};
+struct BlockKrylovResult { BlockVector value; int iterations; };
+BlockKrylovResult krylov(const CoupledOperator&,const BlockVector&,Complex,int=50,double=1e-5,double=1e-8);
+}
