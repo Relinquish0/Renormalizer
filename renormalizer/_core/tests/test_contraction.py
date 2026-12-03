@@ -52,6 +52,7 @@ def test_validation_and_out(backend):
     np.testing.assert_equal(out,a)
     for bad in [a,a.T]:
         with pytest.raises(ValueError): p.execute([a,b],out=bad)
+    del bad
     readonly=np.empty_like(out); readonly.flags.writeable=False
     with pytest.raises(ValueError): p.execute([a,b],out=readonly)
     with pytest.raises(TypeError): p.execute([a.astype('f4'),b])
@@ -101,3 +102,33 @@ def test_qn_zero_structure(backend):
     p=_core.ContractionPlan(((1,),(0,)),[a.shape,b.shape],a.dtype,backend)
     out=p.execute([a,b]); np.testing.assert_allclose(out,a@b)
     assert np.count_nonzero(out[q[:,None]!=q[None,:]])==0
+
+@pytest.mark.parametrize('backend',BACKENDS)
+@pytest.mark.parametrize('dtype',DTYPES)
+def test_random_axis_permutations(backend,dtype):
+    rng=np.random.RandomState(71)
+    for _ in range(30):
+        a=data((2,3,4,2),dtype); perm=rng.permutation(4); b=data(tuple(a.shape[i] for i in perm),dtype,7)
+        la=tuple(rng.permutation(4)[:rng.randint(0,5)])
+        ra=tuple(int(np.where(perm==i)[0][0]) for i in la)
+        if rng.randint(2): a=a.transpose(3,1,2,0)
+        p=_core.ContractionPlan((la,ra),[a.shape,b.shape],dtype,backend)
+        np.testing.assert_allclose(p.execute([a,b]),np.tensordot(a,b,axes=(la,ra)),rtol=3e-5,atol=3e-5)
+
+def test_missing_extension_fresh_process():
+    import subprocess,sys
+    code='''
+import sys, importlib.abc
+class HideNative(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == 'renormalizer._core._native':
+            raise ImportError('deliberately absent for fallback test')
+sys.meta_path.insert(0, HideNative())
+from renormalizer import _core
+import numpy as np
+assert not _core.native_available()
+p=_core.ContractionPlan(((1,),(0,)),[(2,2),(2,2)],'float64')
+assert p.backend == 'python'
+np.testing.assert_equal(p.execute([np.eye(2),np.eye(2)]),np.eye(2))
+'''
+    subprocess.run([sys.executable,'-c',code],check=True)
