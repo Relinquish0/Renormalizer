@@ -9,7 +9,7 @@ import renormalizer
 import numpy as np
 from renormalizer import Mps
 from renormalizer._core.engine import require
-from renormalizer.mps.matrix import asnumpy
+from renormalizer.mps.matrix import asnumpy, asxp
 import renormalizer.mps.mps as mps_module
 import renormalizer.mps.svd_qn as qn_module
 import renormalizer.transport as transport
@@ -81,7 +81,7 @@ def krylov(func, dt, start, *a, **kw):
     native, n = core.krylov(active['native'], tensor(source), complex(dt))
     output = native.to_numpy()
     reference = asnumpy(result).reshape(source.shape)
-    ref_mv = asnumpy(active['expr'](source))
+    ref_mv = asnumpy(active['expr'](asxp(source)))
     native_mv = active['native'].apply(tensor(source)).to_numpy()
     path = getattr(active['expr'], 'contraction_list', None)
     record = dict(index=len(records), shape=list(source.shape), site=bool(active['operators']),
@@ -129,7 +129,7 @@ def qr(a, left, right, total, *pos, **kw):
                   identical_input_subspace_error=projection_error(ref_basis, same_basis),
                   propagated_subspace_error=projection_error(ref_basis, native_basis),
                   spectra=spectra, direction=kw['system'])
-    if record['index'] < 24 or record['propagated_subspace_error'] > 0.1:
+    if record['index'] < 24 or (record['index'] < 120 and record['propagated_subspace_error'] > 0.1):
         np.savez(outdir/('local-%04d.npz'%record['index']), left=active['left'], right=active['right'],
                  mpo=active['operators'][0], initial=active['start'], evolved=a,
                  native_evolved=active['native_result'], ql=left, qr=right, total=total,
