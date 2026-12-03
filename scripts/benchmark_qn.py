@@ -45,6 +45,17 @@ def main():
                 start=time.perf_counter(); fn(); samples[mode].append(time.perf_counter()-start)
         row={'name':name,'seconds':samples,'median_s':{k:statistics.median(v) for k,v in samples.items()},
              'checks':errors,'details':details,'cache':qn_cache_info()}
+        if details.get('steps'):
+            cold=[]
+            os.environ['RENO_QN_BACKEND']='native'
+            for _ in range(7):
+                clear_qn_cache()
+                start=time.perf_counter(); cold_out=fn(); cold.append(time.perf_counter()-start)
+            values['native-cold']=cold_out
+            row['checks']=check(values)
+            row['cold_native_seconds']=cold
+            row['cold_native_median_s']=statistics.median(cold)
+            row['cold_native_cache']=qn_cache_info()
         result['cases'].append(row); save(); print(name,row['median_s'],flush=True)
     def exact(values):
         for mode in ('indexed','native'):
@@ -114,7 +125,7 @@ def main():
                 e0=state.expectation(op)
                 def check(values):
                     ref=dense(values['python']); checks={}
-                    for mode in ('indexed','native'):
+                    for mode in (key for key in values if key!='python'):
                         d=dense(values[mode]); err=float(np.linalg.norm(d-ref)/np.linalg.norm(ref))
                         assert err<1e-9,err
                         assert list(values[mode].bond_dims)==list(values['python'].bond_dims)

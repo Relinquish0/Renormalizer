@@ -170,9 +170,11 @@ def svd_qn(
 
     def blocks():
         if layout is not None:
+            right_qn_dtype = np.result_type(qntot.dtype, localqnl.dtype)
             for record, block in zip(layout.records, layout.gather(coef_matrix)):
                 nl, nr, lset, rset = record
-                yield nl, np.array(nr, dtype=qntot.dtype), lset, rset, block
+                nl = tuple(localqnl.dtype.type(x) for x in nl)
+                yield nl, np.array(nr, dtype=right_qn_dtype), lset, rset, block
         else:
             for nl in set([tuple(t) for t in localqnl]):
                 nr = qntot - nl

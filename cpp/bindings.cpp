@@ -184,9 +184,13 @@ public:
         return py::make_tuple(outputs.back(),copied);
     }
 };
+#ifdef RENO_QN_CORE
 void bind_qn(py::module_&);
+#endif
 PYBIND11_MODULE(_native,m) {
+#ifdef RENO_QN_CORE
     bind_qn(m);
+#endif
     m.attr("blas_library")=RENO_BLAS_PATH;
     py::class_<Plan>(m,"Plan")
         .def(py::init<std::vector<Shape>,const std::vector<std::tuple<size_t,size_t,Shape,Shape>>&,const std::string&>())

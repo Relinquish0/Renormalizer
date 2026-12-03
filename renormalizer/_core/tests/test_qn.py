@@ -168,3 +168,14 @@ def test_auto_unsupported_metadata(monkeypatch):
     monkeypatch.setenv('RENO_QN_BACKEND','python'); ref=svd_qn(a,l.astype(float),r.astype(float),t.astype(float),full_matrices=False)
     monkeypatch.setenv('RENO_QN_BACKEND','auto'); out=svd_qn(a,l.astype(float),r.astype(float),t.astype(float),full_matrices=False)
     for x,y in zip(ref,out): np.testing.assert_array_equal(x,y)
+
+
+@pytest.mark.parametrize('mode',MODES)
+def test_mixed_qn_integer_widths(monkeypatch,mode):
+    l=np.array([[2**33],[0]],dtype=np.int64); r=-l; t=np.array([0],dtype=np.int32)
+    a=np.eye(2)
+    monkeypatch.setenv('RENO_QN_BACKEND','python'); ref=svd_qn(a,l,r,t,full_matrices=True)
+    monkeypatch.setenv('RENO_QN_BACKEND',mode); out=svd_qn(a,l,r,t,full_matrices=True)
+    for x,y in zip(ref,out): np.testing.assert_array_equal(x,y)
+    assert out[-1][0].dtype==ref[-1][0].dtype
+    assert type(out[2][0][0]) is type(ref[2][0][0])
