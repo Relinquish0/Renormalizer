@@ -2,7 +2,7 @@
 
 This repository is the independent development workspace for an incremental
 C++ core migration. The Python package is still imported as `renormalizer`.
-No C++ acceleration has been implemented by the workspace setup.
+The Python reference remains available alongside optional CPU and GPU execution paths.
 
 See [development setup](docs/development/SETUP.md) for the Curie environment,
 installation, isolation checks, branch provenance, and the next development task.
@@ -23,6 +23,10 @@ Optional QN indexing/gather/recovery: [QN core](docs/development/QN_CORE.md).
 SAI single-GPU environment residency and combined validation:
 [GPU setup and results](docs/development/SAI_GPU.md).
 QN defaults to `python`, and environment storage defaults to `host`.
+
+Optional resident GPU TDVP and GPU QN QR/RQ/SVD exploration:
+[implementation, validated modes and SAI results](docs/development/GPU_TDVP.md).
+Resident MPS sweeps are opt-in; unsupported methods keep their reference path in auto mode.
 
 ![logo](./doc/source/logo.png)
 

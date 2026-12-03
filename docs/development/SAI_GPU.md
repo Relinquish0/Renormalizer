@@ -1,5 +1,7 @@
 # SAI 单卡 GPU 验证与环境驻留优化
 
+本页记录首轮 MPS 环境缓存优化。后续完整 sweep 驻留、GPU QN 分解探索与较大 bond 端到端收益见 [GPU_TDVP.md](GPU_TDVP.md)。
+
 日期：2026-12-03。按用户补充要求，通过 SSH 上传并在 SAI 实际运行测试。
 本轮新增的是 **MPS 环境缓存的可选 GPU 驻留**，并验证与 native QN 数据整理组合使用。
 QN-SVD/QR 仍由 CPU SciPy 执行，native QN 也仍是 CPU 索引/复制代码；本轮没有切换到 cuSOLVER 分解算法。

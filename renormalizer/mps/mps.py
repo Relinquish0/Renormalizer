@@ -1299,7 +1299,7 @@ class Mps(MatrixProduct):
                 from renormalizer.mps.gpu_tdvp import evolve_ps_resident
                 return evolve_ps_resident(mps, mpo, evolve_dt)
             if gpu_mode == 'resident':
-                raise NotImplementedError('resident TDVP requires a CuPy GPU, Mpo and Krylov solver')
+                raise NotImplementedError('resident TDVP requires a CuPy GPU, Mpo, Krylov solver and in-memory tensors')
 
         # construct the environment matrix
         # almost half is not used. Not a big deal.

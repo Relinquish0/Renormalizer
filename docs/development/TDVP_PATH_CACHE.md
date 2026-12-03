@@ -1,5 +1,7 @@
 # TDVP 收缩路径规划复用
 
+本页记录 CPU 阶段的设计与测量。后续 CuPy 规划缓存及 GPU TDVP 验证见 [GPU_TDVP.md](GPU_TDVP.md)；下文 CPU 数据仍对应所列原提交。
+
 目标：减少 MPS/TTNS 每次 sweep 重复的 opt_einsum 路径搜索与执行计划构造，保持 TDVP、Krylov、QN 分解、截断、规范中心移动和积分容差不变。
 
 结论：两次独立 Curie 作业中，单线程 TTNS 完整 TDVP 热缓存约加速 1.48–1.61 倍，连续五步从冷缓存开始仍约加速 1.4–1.5 倍；已达到审计中的端到端改善目标。MPS 单线程改善较小，多线程部分案例回退，不能将 TTNS 的倍率推广到所有 TDVP。
