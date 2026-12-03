@@ -140,3 +140,13 @@ def test_degenerate_spectrum_and_nullspace_reference():
     ref=svd_qn(np.zeros((4,4)),q,q,t,QR=True,system='R',full_matrices=False)
     out=GPUQNContext('device').decompose(xp.zeros((4,4)),q,q,t,QR=True,system='R')
     np.testing.assert_array_equal(xp.asnumpy(out[0]),ref[0]); np.testing.assert_array_equal(xp.asnumpy(out[2]),ref[2])
+
+
+def test_resident_save_load(monkeypatch,tmp_path):
+    mdl=model(4,0); op=Mpo(mdl); state=Mps.random(mdl,0,4)
+    state.evolve_config=EvolveConfig(EvolveMethod.tdvp_ps)
+    monkeypatch.setenv('RENO_GPU_TDVP','resident'); monkeypatch.setenv('RENO_GPU_QN','auto')
+    out=state.evolve(op,0.01)
+    assert all(isinstance(tensor.array,np.ndarray) for tensor in out)
+    path=str(tmp_path/'resident.npz'); out.dump(path); loaded=Mps.load(mdl,path)
+    np.testing.assert_allclose(loaded.todense()*loaded.coeff,out.todense()*out.coeff,atol=1e-12)

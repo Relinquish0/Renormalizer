@@ -11,10 +11,9 @@ import statistics
 import time
 import renormalizer
 import numpy as np
-import cupy as cp
 from renormalizer import BasisHalfSpin,Model,Mps,Mpo,Op
 from renormalizer.model.model import heisenberg_ops
-from renormalizer.mps.backend import USE_GPU
+from renormalizer.mps.backend import USE_GPU,xp as cp
 from renormalizer._core.gpu_qn import GPUQNContext
 from renormalizer.utils import EvolveConfig,EvolveMethod
 from renormalizer.tn import BasisTree,TTNS,TTNO
