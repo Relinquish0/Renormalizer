@@ -445,6 +445,7 @@ void Tensor::axpy(Complex alpha, const Tensor &x) {
 }
 double Tensor::norm() const {
     auto a = packed();
+    if(context()->reference_flags & 1) return reference_norm(a);
     if (a.size() > INT_MAX)
         throw std::overflow_error("norm exceeds INT_MAX");
     if (!size())
@@ -484,6 +485,7 @@ double Tensor::norm() const {
 Complex Tensor::dot(const Tensor &b, bool conjugate) const {
     auto a = packed(), bb = b.packed();
     vector_check(a, bb);
+    if(conjugate && (context()->reference_flags & 2)) return reference_dot(a,bb);
     if (dtype != DType::c128)
         throw std::invalid_argument("native dot currently requires complex128");
     auto c = context();
@@ -724,6 +726,8 @@ Tensor project(const std::vector<Tensor> &basis, const std::vector<Complex> &coe
                             basis[i].shape == basis[0].shape &&
                             basis[i].offset == basis[0].offset + i * n;
     if (contiguous_basis) {
+        if(basis[0].context()->reference_flags & 16)
+            return reference_project(basis[0],basis.size(),coeff);
         auto c = basis[0].context();
         std::lock_guard<std::recursive_mutex> lock(c->mutex);
         Tensor out(c, basis[0].shape, DType::c128);

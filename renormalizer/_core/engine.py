@@ -1,5 +1,6 @@
 """Explicit ownership boundary for the optional native tensor-network engine."""
 import importlib
+import os
 import threading
 import numpy as np
 
@@ -28,6 +29,23 @@ def charges(values):
     return array.astype(np.int64, copy=False).tolist()
 
 
+def configure_reference_arithmetic(context, flags=63):
+    """Pinned CUDA arithmetic adapter; no Python calls occur during a sweep."""
+    from pathlib import Path
+    import cupy as cp
+    from cupy.cuda import cub
+    from cupy._core import _accelerator
+    if cp.__version__ != '12.3.0' or np.__version__ != '1.24.3':
+        raise NotImplementedError('reference arithmetic currently validates CuPy 12.3.0 / NumPy 1.24.3')
+    if _accelerator.get_routine_accelerators() != [1] or _accelerator.get_reduction_accelerators() != [1]:
+        raise NotImplementedError('reference arithmetic requires the default CUB accelerators')
+    libraries = list((Path(np.__file__).parent.parent/'numpy.libs').glob('libopenblas64_*.so'))
+    if len(libraries) != 1:
+        raise NotImplementedError('reference arithmetic requires the NumPy ILP64 OpenBLAS wheel')
+    require().configure_reference_runtime(cub.__file__, str(libraries[0]))
+    context.set_reference_flags(flags)
+
+
 class NativeMps:
     """Owned native state. to_python() exports a copy, never a writable alias.
 
@@ -39,7 +57,7 @@ class NativeMps:
         self._lock = threading.RLock()
 
     @classmethod
-    def from_python(cls, mps, mpo, device=0):
+    def from_python(cls, mps, mpo, device=0, arithmetic=None):
         core = require()
         from renormalizer.mps import Mps, Mpo
         from renormalizer.utils import EvolveMethod
@@ -56,6 +74,11 @@ class NativeMps:
             raise NotImplementedError("native engine requires Krylov")
         obj = cls()
         obj.context = core.Context(device)
+        arithmetic = arithmetic or os.environ.get('RENO_NATIVE_ARITHMETIC', 'standard')
+        if arithmetic not in ('standard', 'reference'):
+            raise ValueError('native arithmetic must be standard or reference')
+        if arithmetic == 'reference':
+            configure_reference_arithmetic(obj.context)
         obj.template = mps.metacopy()
         obj.coeff = mps.coeff
         obj.template.dtype = np.dtype("complex128")

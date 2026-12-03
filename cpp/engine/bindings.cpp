@@ -92,6 +92,13 @@ PYBIND11_MODULE(_engine, m) {
     py::class_<Context, std::shared_ptr<Context>>(m, "Context")
         .def(py::init<int>(), py::arg("device") = -1)
         .def_readonly("device", &Context::device)
+        .def("set_reference_flags", [](Context &c, unsigned flags) {
+            std::lock_guard<std::recursive_mutex> lock(c.mutex);
+            if(flags>127 || (flags && (c.device<0 || !reference_runtime_ready())))
+                throw py::value_error("reference arithmetic requires a configured CUDA context");
+            c.reference_flags=flags;
+        })
+        .def_readonly("reference_flags", &Context::reference_flags)
         .def("synchronize", &Context::synchronize, py::call_guard<py::gil_scoped_release>())
         .def_property_readonly("stats", [](Context &c) {
             std::lock_guard<std::recursive_mutex> lock(c.mutex);
@@ -150,6 +157,11 @@ PYBIND11_MODULE(_engine, m) {
             return d;
         });
     m.def("contract", &reno::contract, py::call_guard<py::gil_scoped_release>());
+    m.def("configure_reference_runtime",&configure_reference_runtime);
+    m.def("_krylov_weights",&exponential_coefficients,py::arg("alpha"),py::arg("beta"),
+          py::arg("norm"),py::arg("dt"),py::arg("reference")=false);
+    m.def("_reference_divide",[](const Tensor&a,double b){Tensor out(a.context(),a.shape,a.dtype);reference_divide(out,a,b);return out;});
+    m.def("_reference_residual",[](Tensor w,const Tensor&q,double a,const Tensor&p,double b){reference_residual(w,q,a,&p,b);return w;});
     py::class_<BlockSparseTensor>(m, "BlockSparseTensor")
         .def_static("from_dense", &BlockSparseTensor::from_dense, py::arg("tensor"),
                     py::arg("charges"), py::arg("flows"), py::arg("total"),

@@ -263,9 +263,9 @@ Tensor GraphOperator::apply(const Tensor &x) const {
     }
     return values[0].transpose(output_permutation).packed();
 }
-static std::vector<Complex> exponential_coefficients(const std::vector<double> &alpha,
+std::vector<Complex> exponential_coefficients(const std::vector<double> &alpha,
                                                      const std::vector<double> &beta, double norm,
-                                                     Complex dt) {
+                                                     Complex dt, bool reference) {
     int n = int(alpha.size()), info = 0, ld = n, count = 0, il = 0, iu = 0, tryrac = 1;
     auto d = alpha;
     // Match SciPy 1.10 eigh_tridiagonal(select='a', lapack_driver='auto').
@@ -282,6 +282,12 @@ static std::vector<Complex> exponential_coefficients(const std::vector<double> &
     if (info || count != n)
         throw std::runtime_error("tridiagonal eigensolver failed: " + std::to_string(info));
     std::vector<Complex> weights(n);
+    if (reference) {
+        std::vector<Complex> projected(n);
+        for(int col=0; col<n; ++col)
+            projected[col] = (norm * std::exp(dt * eigenvalues[col])) * z[col*n];
+        return reference_weight_product(z, projected);
+    }
     for (int row = 0; row < n; ++row)
         for (int col = 0; col < n; ++col)
             weights[row] += z[row + col * n] * (norm * std::exp(dt * eigenvalues[col]) * z[col * n]);
@@ -307,7 +313,8 @@ KrylovResult krylov(const Operator &op, const Tensor &input, Complex dt, int blo
     size_t capacity = block_size;
     Tensor workspace(input.context(), {int64_t(capacity), int64_t(input.size())}, input.dtype);
     basis.push_back(basis_row(workspace, 0, input.shape));
-    assign_scaled(basis[0], input, 1 / norm);
+    if(input.context()->reference_flags & 4) reference_divide(basis[0], input, norm);
+    else assign_scaled(basis[0], input, 1 / norm);
     std::vector<double> alpha, beta;
     Tensor previous;
     for (size_t j = 0; j < input.size(); ++j) {
@@ -317,13 +324,17 @@ KrylovResult krylov(const Operator &op, const Tensor &input, Complex dt, int blo
             throw std::runtime_error("nonfinite Krylov alpha");
         alpha.push_back(a);
         auto result = [&]() {
-            return project(basis, exponential_coefficients(alpha, beta, norm, dt));
+            return project(basis, exponential_coefficients(alpha, beta, norm, dt,
+                           bool(input.context()->reference_flags & 32)));
         };
         if (j == input.size() - 1)
             return {result(), int(j + 1)};
-        w.axpy(-a, basis[j]);
-        if (j)
-            w.axpy(-beta[j - 1], basis[j - 1]);
+        if(input.context()->reference_flags & 8)
+            reference_residual(w,basis[j],a,j?&basis[j-1]:nullptr,j?beta[j-1]:0);
+        else {
+            w.axpy(-a, basis[j]);
+            if (j) w.axpy(-beta[j - 1], basis[j - 1]);
+        }
         double b = w.norm();
         if (!std::isfinite(b))
             throw std::runtime_error("nonfinite Krylov beta");
@@ -349,7 +360,8 @@ KrylovResult krylov(const Operator &op, const Tensor &input, Complex dt, int blo
                 basis[i] = basis_row(workspace, i, input.shape);
         }
         basis.push_back(basis_row(workspace, j + 1, input.shape));
-        assign_scaled(basis.back(), w, 1 / b);
+        if(input.context()->reference_flags & 4) reference_divide(basis.back(),w,b);
+        else assign_scaled(basis.back(), w, 1 / b);
     }
     throw std::runtime_error("Krylov did not terminate");
 }

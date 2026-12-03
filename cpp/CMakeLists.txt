@@ -25,7 +25,15 @@ option(RENO_BUILD_CUDA_ENGINE "Build owned CUDA tensors and native execution eng
 if(RENO_BUILD_CUDA_ENGINE)
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
-    pybind11_add_module(_engine MODULE engine/bindings.cpp engine/tensor.cu engine/algorithms.cpp)
+    pybind11_add_module(_engine MODULE engine/bindings.cpp engine/tensor.cu engine/algorithms.cpp engine/reference.cu)
+    option(RENO_REFERENCE_ARITHMETIC "Build optional CuPy 12.3 arithmetic compatibility adapter" OFF)
+    if(RENO_REFERENCE_ARITHMETIC)
+        execute_process(COMMAND "${Python_EXECUTABLE}" -c "import importlib.util,pathlib; print(pathlib.Path(importlib.util.find_spec('cupy').origin).parent/'_core'/'include')"
+            OUTPUT_VARIABLE RENO_CUPY_INCLUDE OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+        target_include_directories(_engine PRIVATE "${RENO_CUPY_INCLUDE}")
+        target_compile_definitions(_engine PRIVATE RENO_REFERENCE_ARITHMETIC)
+        target_link_libraries(_engine PRIVATE ${CMAKE_DL_LIBS})
+    endif()
     target_compile_features(_engine PRIVATE cxx_std_17)
     set_target_properties(_engine PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON
         BUILD_RPATH "${BLAS_DIR}" INSTALL_RPATH "${BLAS_DIR}")
