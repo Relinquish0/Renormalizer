@@ -15,6 +15,10 @@ Optional C++ CPU contraction plans: [build and API](docs/development/CPP_CORE.md
 [validation and measured gains](docs/development/CPP_CORE_RESULTS.md).
 The default execution path remains Python; enable native contractions explicitly.
 
+CPU TDVP planning now reuses bounded, tensor-free metadata caches:
+[TTNS/MPS path-cache design and measurements](docs/development/TDVP_PATH_CACHE.md).
+Set `RENO_OE_PATH_CACHE=0` to use the uncached planning reference.
+
 ![logo](./doc/source/logo.png)
 
 [![CircleCI](https://circleci.com/gh/shuaigroup/Renormalizer.svg?style=svg)](https://app.circleci.com/pipelines/github/shuaigroup/Renormalizer)
