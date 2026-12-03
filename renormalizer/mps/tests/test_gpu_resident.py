@@ -41,7 +41,7 @@ def test_device_decompositions(dtype,shape,kind):
     assert ctx.stats['gpu_blocks']>0
 
 
-def test_capability_fallback_and_errors():
+def test_capability_fallback_and_errors(monkeypatch):
     from renormalizer._core.gpu_qn import GPUQNContext
     q=np.zeros((4,1),int); t=np.array([0]); a=xp.eye(4)
     ctx=GPUQNContext('auto',10**9)
@@ -58,6 +58,13 @@ def test_capability_fallback_and_errors():
     # Zero/rank-deficient QR must use the reference null-space convention.
     ctx=GPUQNContext('device'); ctx.decompose(xp.zeros((4,4)),q,q,t,QR=True,system='R')
     assert ctx.stats['rank_fallback_blocks']==1
+    # Non-integer charge conventions must retain the legacy CPU behavior.
+    monkeypatch.setenv('RENO_QN_BACKEND','python')
+    charge=np.array([[0.0],[0.5]])
+    ctx=GPUQNContext('auto',0)
+    u,s,_,v,_,_=ctx.decompose(xp.eye(2),charge,-charge,np.array([0.0]))
+    np.testing.assert_allclose(xp.asnumpy((u*s)@v.T),np.eye(2))
+    assert ctx.stats['host_calls']==1
 
 
 def model(n,qn):

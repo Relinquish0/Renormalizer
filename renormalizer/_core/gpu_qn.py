@@ -74,7 +74,13 @@ class GPUQNContext:
         qsize=len(t)
         left=l.reshape(-1,qsize); right=r.reshape(-1,qsize)
         matrix=a.reshape(len(left),len(right))
-        layout=get_qn_layout(left,right,t,'native' if qn_native_available() else 'indexed')
+        try:
+            layout=get_qn_layout(left,right,t,'native' if qn_native_available() else 'indexed')
+        except (TypeError,OverflowError):
+            # Legacy metadata (e.g. half-integer charges) still belongs to the
+            # host reference. Do not coerce or round charges to enable a GPU path.
+            if self.mode=='auto': return self.host(a,l,r,t,QR,system,False,opt_full_matrices)
+            raise
         if not layout.records: raise ValueError('Invalid quantum number')
         if self.mode=='auto' and all(len(s[2])*len(s[3])<threshold for s in layout.records):
             return self.host(a,l,r,t,QR,system,False,opt_full_matrices)

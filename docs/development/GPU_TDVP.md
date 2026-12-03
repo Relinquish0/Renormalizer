@@ -106,7 +106,7 @@ sbatch scripts/validate_gpu_resident.slurm
 
 脚本先验证独立环境，再运行 GPU 测试和基准。CPU 回退验证在 Curie 使用 `scripts/validate_resident_cpu.slurm`。
 源码/环境位置仍遵循 [SAI_GPU.md](SAI_GPU.md)，原科研库和环境未替换。
-最终基准提交为 `d15babbdecc939a88680f11110c0d9be925b86bf`；后续只补文档和错误提示。
+最终基准提交为 `d15babbdecc939a88680f11110c0d9be925b86bf`；后续补充了非整数/溢出 QN 元数据的 auto 回退、错误提示和文档。所测整型 QN 数值路径不变。
 最终脚本 SHA256 为 `323a49f449e21f190847a7bc75d5c5936e6ebabd8fc3a31badd1136e021647cd`。
 JSON 必须 complete=true，包含 18 个分解案例、5 个 MPS 案例及 2 个 TTNS 案例。原始 JSON/日志保存在 SAI results 目录及本地忽略的 `audit-results/`。
 
