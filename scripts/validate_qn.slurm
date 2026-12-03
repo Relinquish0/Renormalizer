@@ -17,6 +17,7 @@ mkdir -p /curie-home/zengjj/renormalizer-cpp-audit/qn-tests-${SLURM_JOB_ID}
 cd /curie-home/zengjj/renormalizer-cpp-audit/qn-tests-${SLURM_JOB_ID}
 srun --cpu-bind=cores $PY -m pytest -q "$REPO/renormalizer/_core/tests/test_qn.py" "$REPO/renormalizer/_core/tests/test_contraction.py"
 srun --cpu-bind=cores $PY -m pytest -q "$REPO/renormalizer/tn/tests/test_evolve.py" "$REPO/renormalizer/tn/tests/test_tn.py" "$REPO/renormalizer/mps/tests/test_evolve.py" -k 'test_tdvp_ps or test_tdvp_ps2 or test_ttno or test_ttns or test_push_cano or test_from_mps or test_apply or test_compress or test_save_load'
+if [ "${RENO_VALIDATE_ONLY:-0}" = "1" ]; then exit 0; fi
 cd "$REPO"
 for threads in 1 4; do
     export RENO_NUM_THREADS=$threads OMP_NUM_THREADS=$threads MKL_NUM_THREADS=$threads
