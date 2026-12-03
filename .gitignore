@@ -30,3 +30,6 @@ build/
 dist/
 *egg-info/
 .coverage*
+
+# Raw architecture/performance measurements stay local.
+/audit-results/

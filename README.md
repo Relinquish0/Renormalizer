@@ -8,6 +8,9 @@ See [development setup](docs/development/SETUP.md) for the Curie environment,
 installation, isolation checks, branch provenance, and the next development task.
 The original Renormalizer documentation follows below.
 
+Architecture review and migration stages: [audit](docs/development/ARCHITECTURE_AUDIT.md).
+Measured CPU timings and reproducibility: [baseline](docs/development/PERFORMANCE_BASELINE.md).
+
 ![logo](./doc/source/logo.png)
 
 [![CircleCI](https://circleci.com/gh/shuaigroup/Renormalizer.svg?style=svg)](https://app.circleci.com/pipelines/github/shuaigroup/Renormalizer)
