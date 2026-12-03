@@ -6,9 +6,10 @@ https://github.com/Relinquish0/renormalizer-cpp (private), default branch `cpp-c
 This file records the original setup. Current native development is on
 `core/native-execution`; see [engine API](NATIVE_ENGINE.md),
 [FMO validation](NATIVE_FMO_RESULTS.md) and [pyTTN review](PYTTN_NATIVE_REVIEW.md).
-The tracked Multiset reference has now been integrated. The verified FMO route
-uses 20 Python startup steps followed by 230 native steps; all-native long-time
-FMO consistency remains an open item. Python remains the default path.
+The tracked Multiset reference has now been integrated. The latest singleset
+FMO validation uses all 250 native steps with zero Python startup, through
+the optional pinned reference-arithmetic mode; see [the full-native results](FMO_SINGLESET_NATIVE.md).
+Python remains the default path.
 
 ## Source provenance
 

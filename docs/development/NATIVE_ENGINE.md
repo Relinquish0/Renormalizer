@@ -63,6 +63,8 @@ else:
 ```
 
 `copy()` shares immutable native site blocks until a step replaces them;
+For the validated full-native FMO reproduction, pass `arithmetic="reference"`
+and use the build/runtime requirements in `FMO_SINGLESET_NATIVE.md`.
 `evolve(dt)` returns a stepped copy. An exception during a native step restores
 the previous native state. `to_python()` never returns writable aliases into
 that state. The imported MPS must have its canonical/QN center at the endpoint
@@ -147,9 +149,13 @@ against the original example's behavior under its original Lanczos assumptions,
 not a validation that the example Hamiltonian is Hermitian. Separate Hermitian
 models test the native numerical implementation.
 
-The first all-native FMO test did not pass long-trajectory numerical acceptance.
-The explicit compatibility configuration (`FMO_NATIVE_STARTUP=20`, then 230
-native steps) passed the full 250-step comparison; see
-[measurements and diagnosis](NATIVE_FMO_RESULTS.md). The
+The optional `arithmetic="reference"` mode now passes the full singleset FMO
+comparison with 250 native steps and zero Python startup. It requires
+`RENO_REFERENCE_ARITHMETIC=ON` and the pinned CuPy/NumPy/V100 runtime described
+in [the full-native report](FMO_SINGLESET_NATIVE.md). It calls native CUB,
+OpenBLAS and complex-exp entry points, without Python callbacks in the sweep.
+Standard arithmetic and the Python fallback are retained; this compatibility
+mode is not enabled for MpDm or Multiset. Earlier tests are retained in
+[the historical report](NATIVE_FMO_RESULTS.md). The
 [pyTTN source review](PYTTN_NATIVE_REVIEW.md) distinguishes transferable
 storage/execution patterns from changes to the numerical algorithm.

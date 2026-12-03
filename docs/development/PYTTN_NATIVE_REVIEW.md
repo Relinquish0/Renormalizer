@@ -1,5 +1,8 @@
 # pyTTN 原生实现对照
 
+后续 singleset 工作已完成全程 250 步 C++ 的 FMO 验证，未采用重正交或自适应子步；
+见 [初始舍入误差与完整修复结果](FMO_SINGLESET_NATIVE.md)。下文的 20 步 Python 启动方案是前一轮结果。
+
 2026-12-03，阅读用户指定的 [llindoy/pyttn](https://github.com/llindoy/pyttn)，固定版本
 `72dc190cf82184d0cde2f8928c866d495e606465`（当日 main）。以下是源码审阅结果，不是 pyTTN 在 SAI 上的性能测量。
 

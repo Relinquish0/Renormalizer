@@ -31,10 +31,12 @@ Resident MPS sweeps are opt-in; unsupported methods keep their reference path in
 Owned C++ tensors, complete native MPS sweeps, and unified Multiset/multi-GPU
 local propagation: [native engine API and boundaries](docs/development/NATIVE_ENGINE.md).
 The imported Multiset reference and the original Python paths remain available.
-The complete FMO chi=64 test passes with **20 Python startup steps + 230 native
-steps**, at 1.62x full-workload speedup on the measured single V100. The early
-250-step all-native run did not pass numerical acceptance:
-[measured results and boundaries](docs/development/NATIVE_FMO_RESULTS.md).
+Singleset FMO chi=64 now passes **all 250 native steps with zero Python startup**
+using the optional `arithmetic="reference"` mode. The measured single-V100
+speedup is 1.56x for propagation and 1.30x including observations/output:
+[root cause, complete trajectory and reproduction](docs/development/FMO_SINGLESET_NATIVE.md).
+The Python fallback and standard arithmetic remain available. Earlier failed
+and mixed-startup experiments are retained in the [historical report](docs/development/NATIVE_FMO_RESULTS.md).
 
 ![logo](./doc/source/logo.png)
 
