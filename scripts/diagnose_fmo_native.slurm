@@ -21,4 +21,4 @@ unset RENO_FP32 RENO_GPU
 mkdir -p "$OUT"
 cd "$OUT"
 $PY "$REPO/scripts/verify_environment.py" --expected-prefix "$ROOT/renormalizer-cpp-gpu-env"
-srun $PY "$REPO/scripts/diagnose_fmo_native.py" --example "$ROOT/Renormalizer-cpp-baseline/example/fmo.py" --initial "$ROOT/renormalizer-cpp-results/fmo-native-3200006/initial.npz" --output "$OUT" > "$OUT/run.log" 2>&1
+srun $PY "$REPO/scripts/diagnose_fmo_native.py" --example "$ROOT/Renormalizer-cpp-baseline/example/fmo.py" --initial "$ROOT/renormalizer-cpp-results/fmo-native-3200006/initial.npz" --output "$OUT" --steps "${FMO_DIAGNOSTIC_STEPS:-60}" > "$OUT/run.log" 2>&1

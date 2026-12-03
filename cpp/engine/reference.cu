@@ -143,8 +143,11 @@ Tensor reference_project(const Tensor &first,size_t count,const std::vector<Comp
 }
 std::vector<Complex> reference_weight_product(const std::vector<double>& z,const std::vector<Complex>& x) {
     if(!runtime.gemv)throw std::runtime_error("reference NumPy BLAS is not configured");
-    int64_t n=x.size();std::vector<Complex> a(z.begin(),z.end()),out(n);Complex one=1,zero=0;
-    runtime.gemv(102,111,n,n,&one,a.data(),n,x.data(),1,&zero,out.data(),1);
+    int64_t n=x.size();std::vector<Complex> a(z.size()),out(n);Complex one=1,zero=0;
+    // NumPy's mixed real-matrix/complex-vector matmul casts the matrix into
+    // C-order complex storage before GEMV, even when the real input is F-order.
+    for(int64_t i=0;i<n;++i)for(int64_t j=0;j<n;++j)a[i*n+j]=z[i+j*n];
+    runtime.gemv(101,111,n,n,&one,a.data(),n,x.data(),1,&zero,out.data(),1);
     return out;
 }
 Complex reference_exp(Complex z) {auto out=runtime.exp({z.real(),z.imag()});return {out.real,out.imag};}
