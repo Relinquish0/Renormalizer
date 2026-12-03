@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 # Author: Jiajun Ren <jiajunren0522@gmail.com>
 import logging
+import os
 
 import scipy.linalg
 
@@ -75,11 +76,12 @@ def blockappend(
         indice,
         shape,
         full_matrices=True,
+        compact=False,
 ):
-    block_v_list.append(blockrecover(indice, v[:, :dim], shape))
+    block_v_list.append(v[:, :dim] if compact else blockrecover(indice, v[:, :dim], shape))
     qn_list += [n] * dim
     if full_matrices:
-        block_v_list0.append(blockrecover(indice, v[:, dim:], shape))
+        block_v_list0.append(v[:, dim:] if compact else blockrecover(indice, v[:, dim:], shape))
         qn_list0 += [n] * (v.shape[1] - dim)
         sv_list0.append(np.zeros(v.shape[1] - dim))
 
@@ -161,6 +163,28 @@ def svd_qn(
     localqnl = qnbigl.reshape(-1, qn_size)
     localqnr = qnbigr.reshape(-1, qn_size)
 
+    layout = None
+    if os.environ.get('RENO_QN_BACKEND', 'python') != 'python':
+        from renormalizer._core.qn import decomposition_layout
+        layout = decomposition_layout(coef_matrix, localqnl, localqnr, qntot)
+
+    def blocks():
+        if layout is not None:
+            for record, block in zip(layout.records, layout.gather(coef_matrix)):
+                nl, nr, lset, rset = record
+                yield nl, np.array(nr, dtype=qntot.dtype), lset, rset, block
+        else:
+            for nl in set([tuple(t) for t in localqnl]):
+                nr = qntot - nl
+                rset = np.where(get_qn_mask(localqnr, nr))[0]
+                if len(rset) == 0:
+                    continue
+                lset = np.where(get_qn_mask(localqnl, nl))[0]
+                block = coef_matrix.ravel().take(
+                    (lset * coef_matrix.shape[1]).reshape(-1, 1) + rset
+                )
+                yield nl, nr, lset, rset, block
+
     block_u_list = []  # corresponds to nonzero svd value
     block_u_list0 = []  # corresponds to zero svd value
     block_v_list = []   # the same hereinafter
@@ -174,15 +198,7 @@ def svd_qn(
     qnr_list0 = []
 
     # loop through each set of valid quantum numbers
-    for nl in set([tuple(t) for t in localqnl]):
-        nr = qntot - nl
-        rset = np.where(get_qn_mask(localqnr, nr))[0]
-        if len(rset) == 0:
-            continue
-        lset = np.where(get_qn_mask(localqnl, nl))[0]
-        block = coef_matrix.ravel().take(
-            (lset * coef_matrix.shape[1]).reshape(-1, 1) + rset
-        )
+    for nl, nr, lset, rset, block in blocks():
         dim = min(block.shape)
         if SVD:
             block_u, block_s, block_vt = optimized_svd(
@@ -205,11 +221,11 @@ def svd_qn(
 
         blockappend(
             block_u_list, block_u_list0, qnl_list, qnl_list0, block_su_list0,
-            block_u, nl, dim, lset, coef_matrix.shape[0], full_matrices=full_matrices,
+            block_u, nl, dim, lset, coef_matrix.shape[0], full_matrices=full_matrices, compact=layout is not None,
         )
         blockappend(
             block_v_list, block_v_list0, qnr_list, qnr_list0, block_sv_list0,
-            block_vt.T, nr, dim, rset, coef_matrix.shape[1], full_matrices=full_matrices,
+            block_vt.T, nr, dim, rset, coef_matrix.shape[1], full_matrices=full_matrices, compact=layout is not None,
         )
 
     # sanity check
@@ -219,8 +235,12 @@ def svd_qn(
     if len(block_u_list) + len(block_u_list0) == 0 or len(block_v_list) + len(block_v_list0) == 0:
         raise ValueError("Invalid quantum number")
     # concatenate the blocks and return them
-    u = np.concatenate(block_u_list + block_u_list0, axis=1)
-    v = np.concatenate(block_v_list + block_v_list0, axis=1)
+    if layout is None:
+        u = np.concatenate(block_u_list + block_u_list0, axis=1)
+        v = np.concatenate(block_v_list + block_v_list0, axis=1)
+    else:
+        u = layout.assemble(block_u_list + block_u_list0, 'L', full_matrices)
+        v = layout.assemble(block_v_list + block_v_list0, 'R', full_matrices)
     new_qnl = qnl_list + qnl_list0
     new_qnr = qnr_list + qnr_list0
     if QR:

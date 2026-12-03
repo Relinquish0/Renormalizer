@@ -8,7 +8,7 @@ set(RENO_BLAS_LIBRARY "" CACHE FILEPATH "Explicit LP64 CBLAS shared library (sam
 if(NOT EXISTS "${RENO_BLAS_LIBRARY}")
     message(FATAL_ERROR "Set RENO_BLAS_LIBRARY to an LP64 CBLAS shared library")
 endif()
-pybind11_add_module(_native MODULE bindings.cpp)
+pybind11_add_module(_native MODULE bindings.cpp qn.cpp)
 target_compile_features(_native PRIVATE cxx_std_17)
 target_link_libraries(_native PRIVATE "${RENO_BLAS_LIBRARY}")
 get_filename_component(BLAS_DIR "${RENO_BLAS_LIBRARY}" DIRECTORY)
