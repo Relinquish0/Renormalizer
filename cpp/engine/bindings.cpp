@@ -31,7 +31,7 @@ static Tensor from_numpy(py::array input, std::shared_ptr<Context> context) {
         throw py::type_error("NumPy array required");
     Shape shape(a.shape(), a.shape() + a.ndim());
     Tensor out(context, shape, d);
-    const void *source=a.data();
+    const void *source = a.data();
     {
         py::gil_scoped_release release;
         out.copy_from_host(source);
@@ -41,7 +41,7 @@ static Tensor from_numpy(py::array input, std::shared_ptr<Context> context) {
 static py::array to_numpy(const Tensor &t) {
     std::vector<py::ssize_t> shape(t.shape.begin(), t.shape.end());
     py::array out(numpy_dtype(t.dtype), shape);
-    void *destination=out.mutable_data();
+    void *destination = out.mutable_data();
     {
         py::gil_scoped_release release;
         t.copy_to_host(destination);
@@ -174,9 +174,10 @@ PYBIND11_MODULE(_engine, m) {
             return out;
         });
     py::class_<Operator, std::shared_ptr<Operator>>(m, "Operator");
-    py::class_<GraphOperator, Operator, std::shared_ptr<GraphOperator>>(m,"GraphOperator")
-        .def(py::init<std::vector<Tensor>,Shape,std::vector<Shape>,Shape,std::vector<std::vector<int>>>())
-        .def("apply",&GraphOperator::apply,py::call_guard<py::gil_scoped_release>());
+    py::class_<GraphOperator, Operator, std::shared_ptr<GraphOperator>>(m, "GraphOperator")
+        .def(py::init<std::vector<Tensor>, Shape, std::vector<Shape>, Shape,
+                      std::vector<std::vector<int>>>())
+        .def("apply", &GraphOperator::apply, py::call_guard<py::gil_scoped_release>());
     py::class_<DenseOperator, Operator, std::shared_ptr<DenseOperator>>(m, "DenseOperator")
         .def(py::init<Tensor>())
         .def("apply", &DenseOperator::apply, py::call_guard<py::gil_scoped_release>());

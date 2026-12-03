@@ -55,7 +55,8 @@ DeviceGuard::~DeviceGuard() {
         cudaSetDevice(previous);
 }
 Context::Context(int d) : device(d) {
-    if (d < -1) throw std::invalid_argument("device must be -1 (CPU) or a CUDA ordinal");
+    if (d < -1)
+        throw std::invalid_argument("device must be -1 (CPU) or a CUDA ordinal");
     if (d >= 0) {
         DeviceGuard g(d);
         check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking), "create stream");
@@ -152,7 +153,8 @@ static Shape cstrides(const Shape &shape) {
 }
 Tensor::Tensor(std::shared_ptr<Context> c, Shape sh, DType dt, bool zero)
     : shape(sh), strides(cstrides(sh)), dtype(dt) {
-    if (!c) throw std::invalid_argument("tensor requires a context");
+    if (!c)
+        throw std::invalid_argument("tensor requires a context");
     auto n = product(sh);
     if (n > size_t(INT64_MAX) / itemsize(dt))
         throw std::overflow_error("byte size overflow");
@@ -653,9 +655,10 @@ static void indexed_copy(Tensor &out, const Tensor &in, const std::vector<Shape>
     if (c->device >= 0) {
         DeviceGuard g(c->device);
         auto storage = std::make_shared<Storage>(c, flat.size() * sizeof(int64_t));
-        if (!flat.empty()) check(cudaMemcpyAsync(storage->pointer, flat.data(), flat.size() * 8,
-                              cudaMemcpyHostToDevice, c->stream),
-              "index upload");
+        if (!flat.empty())
+            check(cudaMemcpyAsync(storage->pointer, flat.data(), flat.size() * 8,
+                                  cudaMemcpyHostToDevice, c->stream),
+                  "index upload");
         c->h2d_bytes += flat.size() * 8;
         index_kernel<<<grid(block.size()), 256, 0, c->stream>>>(
             (char *)out.data(), (const char *)in.data(), block.size(), int(itemsize(dense.dtype)),
@@ -734,10 +737,11 @@ Tensor project(const std::vector<Tensor> &basis, const std::vector<Complex> &coe
                               static_cast<const cuDoubleComplex *>(basis[0].data()), int(n),
                               static_cast<const cuDoubleComplex *>(weights.data()), 1,
                               reinterpret_cast<const cuDoubleComplex *>(&zero),
-                              static_cast<cuDoubleComplex *>(out.data()), 1), "basis projection");
+                              static_cast<cuDoubleComplex *>(out.data()), 1),
+                  "basis projection");
         } else {
-            cblas_zgemm(101, 112, 111, int(n), 1, int(coeff.size()), &one, basis[0].data(),
-                        int(n), coeff.data(), 1, &zero, out.data(), 1);
+            cblas_zgemm(101, 112, 111, int(n), 1, int(coeff.size()), &one, basis[0].data(), int(n),
+                        coeff.data(), 1, &zero, out.data(), 1);
         }
         return out;
     }
@@ -747,7 +751,7 @@ Tensor project(const std::vector<Tensor> &basis, const std::vector<Complex> &coe
     return out;
 }
 __global__ static void assign_kernel(void *out, const void *in, size_t n, DType d,
-                                    cuDoubleComplex alpha) {
+                                     cuDoubleComplex alpha) {
     for (size_t i = blockIdx.x * blockDim.x + threadIdx.x; i < n;
          i += size_t(blockDim.x) * gridDim.x)
         store(out, i, d, cuCmul(alpha, load(in, i, d)));
@@ -758,13 +762,16 @@ void assign_scaled(Tensor &out, const Tensor &input, Complex alpha) {
     auto c = out.context();
     std::lock_guard<std::recursive_mutex> lock(c->mutex);
     auto z = make_cuDoubleComplex(alpha.real(), alpha.imag());
-    if (!out.size()) return;
+    if (!out.size())
+        return;
     if (c->device >= 0) {
         DeviceGuard guard(c->device);
-        assign_kernel<<<grid(out.size()), 256, 0, c->stream>>>(out.data(), in.data(), out.size(), out.dtype, z);
+        assign_kernel<<<grid(out.size()), 256, 0, c->stream>>>(out.data(), in.data(), out.size(),
+                                                               out.dtype, z);
         check(cudaGetLastError(), "assign scaled");
     } else {
-        for (size_t i=0;i<out.size();++i) store(out.data(), i, out.dtype, cuCmul(z,load(in.data(),i,in.dtype)));
+        for (size_t i = 0; i < out.size(); ++i)
+            store(out.data(), i, out.dtype, cuCmul(z, load(in.data(), i, in.dtype)));
     }
 }
 __global__ static void close_kernel(const void *a, const void *b, size_t n, DType d, double rt,

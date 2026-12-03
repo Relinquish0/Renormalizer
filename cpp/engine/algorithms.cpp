@@ -196,45 +196,70 @@ Tensor LocalOperator::apply(const Tensor &x) const {
     auto b = contract(a, mpo, {1, 2}, {0, 1});
     return contract(b, right, {3, 1}, {0, 1});
 }
-GraphOperator::GraphOperator(std::vector<Tensor> values, Shape shape,
-                             std::vector<Shape> labels, Shape output,
-                             std::vector<std::vector<int>> path)
+GraphOperator::GraphOperator(std::vector<Tensor> values, Shape shape, std::vector<Shape> labels,
+                             Shape output, std::vector<std::vector<int>> path)
     : constants(values), input_shape(shape) {
-    if (labels.size()!=values.size()+1) throw std::invalid_argument("graph label count mismatch");
-    for(size_t i=0;i<labels.size();++i) {
-        const auto& sh=i<values.size()?values[i].shape:shape;
-        if(labels[i].size()!=sh.size()) throw std::invalid_argument("graph label rank mismatch");
-        auto sorted=labels[i]; std::sort(sorted.begin(),sorted.end());
-        if(std::adjacent_find(sorted.begin(),sorted.end())!=sorted.end())
+    if (labels.size() != values.size() + 1)
+        throw std::invalid_argument("graph label count mismatch");
+    for (size_t i = 0; i < labels.size(); ++i) {
+        const auto &sh = i < values.size() ? values[i].shape : shape;
+        if (labels[i].size() != sh.size())
+            throw std::invalid_argument("graph label rank mismatch");
+        auto sorted = labels[i];
+        std::sort(sorted.begin(), sorted.end());
+        if (std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end())
             throw std::invalid_argument("diagonal graph labels are not supported");
     }
-    for(auto& pair:path) {
-        if(pair.size()!=2) throw std::invalid_argument("graph requires pairwise path");
-        int l=pair[0],r=pair[1];
-        if(l<0||r<0||l==r||l>=int(labels.size())||r>=int(labels.size()))
+    for (auto &pair : path) {
+        if (pair.size() != 2)
+            throw std::invalid_argument("graph requires pairwise path");
+        int l = pair[0], r = pair[1];
+        if (l < 0 || r < 0 || l == r || l >= int(labels.size()) || r >= int(labels.size()))
             throw std::invalid_argument("graph path index");
-        Shape la,ra,remaining;
-        for(size_t i=0;i<labels[l].size();++i) {
-            auto it=std::find(labels[r].begin(),labels[r].end(),labels[l][i]);
-            if(it==labels[r].end()) { remaining.push_back(labels[l][i]); continue; }
-            if(std::find(output.begin(),output.end(),labels[l][i])!=output.end())
+        Shape la, ra, remaining;
+        for (size_t i = 0; i < labels[l].size(); ++i) {
+            auto it = std::find(labels[r].begin(), labels[r].end(), labels[l][i]);
+            if (it == labels[r].end()) {
+                remaining.push_back(labels[l][i]);
+                continue;
+            }
+            if (std::find(output.begin(), output.end(), labels[l][i]) != output.end())
                 throw std::invalid_argument("shared free graph axes are not supported");
-            for(size_t k=0;k<labels.size();++k)
-                if(int(k)!=l&&int(k)!=r&&std::find(labels[k].begin(),labels[k].end(),labels[l][i])!=labels[k].end())
+            for (size_t k = 0; k < labels.size(); ++k)
+                if (int(k) != l && int(k) != r &&
+                    std::find(labels[k].begin(), labels[k].end(), labels[l][i]) != labels[k].end())
                     throw std::invalid_argument("graph hyperedges are not supported");
-            la.push_back(i);ra.push_back(it-labels[r].begin());
+            la.push_back(i);
+            ra.push_back(it - labels[r].begin());
         }
-        for(auto label:labels[r]) if(std::find(labels[l].begin(),labels[l].end(),label)==labels[l].end())remaining.push_back(label);
-        steps.push_back({l,r,la,ra});
-        labels.erase(labels.begin()+std::max(l,r)); labels.erase(labels.begin()+std::min(l,r));labels.push_back(remaining);
+        for (auto label : labels[r])
+            if (std::find(labels[l].begin(), labels[l].end(), label) == labels[l].end())
+                remaining.push_back(label);
+        steps.push_back({l, r, la, ra});
+        labels.erase(labels.begin() + std::max(l, r));
+        labels.erase(labels.begin() + std::min(l, r));
+        labels.push_back(remaining);
     }
-    if(labels.size()!=1||labels[0].size()!=output.size())throw std::invalid_argument("incomplete graph path");
-    for(auto label:output){auto it=std::find(labels[0].begin(),labels[0].end(),label);if(it==labels[0].end())throw std::invalid_argument("graph output label");output_permutation.push_back(it-labels[0].begin());}
+    if (labels.size() != 1 || labels[0].size() != output.size())
+        throw std::invalid_argument("incomplete graph path");
+    for (auto label : output) {
+        auto it = std::find(labels[0].begin(), labels[0].end(), label);
+        if (it == labels[0].end())
+            throw std::invalid_argument("graph output label");
+        output_permutation.push_back(it - labels[0].begin());
+    }
 }
-Tensor GraphOperator::apply(const Tensor& x) const {
-    if(x.shape!=input_shape)throw std::invalid_argument("graph input shape mismatch");
-    auto values=constants; values.push_back(x);
-    for(auto& step:steps){auto out=contract(values[step.left],values[step.right],step.left_axes,step.right_axes);values.erase(values.begin()+std::max(step.left,step.right));values.erase(values.begin()+std::min(step.left,step.right));values.push_back(out);}
+Tensor GraphOperator::apply(const Tensor &x) const {
+    if (x.shape != input_shape)
+        throw std::invalid_argument("graph input shape mismatch");
+    auto values = constants;
+    values.push_back(x);
+    for (auto &step : steps) {
+        auto out = contract(values[step.left], values[step.right], step.left_axes, step.right_axes);
+        values.erase(values.begin() + std::max(step.left, step.right));
+        values.erase(values.begin() + std::min(step.left, step.right));
+        values.push_back(out);
+    }
     return values[0].transpose(output_permutation).packed();
 }
 static std::vector<Complex> exponential_coefficients(const std::vector<double> &alpha,
@@ -272,16 +297,17 @@ KrylovResult krylov(const Operator &op, const Tensor &input, Complex dt, int blo
         throw std::invalid_argument("zero/nonfinite initial norm");
     std::vector<Tensor> basis;
     basis.reserve(block_size);
-    size_t capacity=block_size;
+    size_t capacity = block_size;
     Tensor workspace(input.context(), {int64_t(capacity), int64_t(input.size())}, input.dtype);
-    basis.push_back(basis_row(workspace,0,input.shape));
-    assign_scaled(basis[0],input,1/norm);
+    basis.push_back(basis_row(workspace, 0, input.shape));
+    assign_scaled(basis[0], input, 1 / norm);
     std::vector<double> alpha, beta;
     Tensor previous;
     for (size_t j = 0; j < input.size(); ++j) {
         Tensor w = op.apply(basis[j]);
         double a = w.dot(basis[j]).real();
-        if (!std::isfinite(a)) throw std::runtime_error("nonfinite Krylov alpha");
+        if (!std::isfinite(a))
+            throw std::runtime_error("nonfinite Krylov alpha");
         alpha.push_back(a);
         auto result = [&]() {
             return project(basis, exponential_coefficients(alpha, beta, norm, dt));
@@ -292,7 +318,8 @@ KrylovResult krylov(const Operator &op, const Tensor &input, Complex dt, int blo
         if (j)
             w.axpy(-beta[j - 1], basis[j - 1]);
         double b = w.norm();
-        if (!std::isfinite(b)) throw std::runtime_error("nonfinite Krylov beta");
+        if (!std::isfinite(b))
+            throw std::runtime_error("nonfinite Krylov beta");
         beta.push_back(b);
         if (b < 100 * input.size() * std::numeric_limits<double>::epsilon())
             return {result(), int(j + 1)};
@@ -302,18 +329,20 @@ KrylovResult krylov(const Operator &op, const Tensor &input, Complex dt, int blo
                 return {value, int(j + 1)};
             previous = value;
         }
-        if (basis.size()==capacity) {
-            capacity+=block_size;
-            Tensor expanded(input.context(),{int64_t(capacity),int64_t(input.size())},input.dtype);
-            for(size_t i=0;i<basis.size();++i) {
-                auto target=basis_row(expanded,i,input.shape);
-                assign_scaled(target,basis[i],1);
+        if (basis.size() == capacity) {
+            capacity += block_size;
+            Tensor expanded(input.context(), {int64_t(capacity), int64_t(input.size())},
+                            input.dtype);
+            for (size_t i = 0; i < basis.size(); ++i) {
+                auto target = basis_row(expanded, i, input.shape);
+                assign_scaled(target, basis[i], 1);
             }
-            workspace=expanded;
-            for(size_t i=0;i<basis.size();++i) basis[i]=basis_row(workspace,i,input.shape);
+            workspace = expanded;
+            for (size_t i = 0; i < basis.size(); ++i)
+                basis[i] = basis_row(workspace, i, input.shape);
         }
-        basis.push_back(basis_row(workspace,j+1,input.shape));
-        assign_scaled(basis.back(),w,1/b);
+        basis.push_back(basis_row(workspace, j + 1, input.shape));
+        assign_scaled(basis.back(), w, 1 / b);
     }
     throw std::runtime_error("Krylov did not terminate");
 }
@@ -325,7 +354,7 @@ static std::pair<Tensor, Tensor> host_qr(const Tensor &block, bool left) {
         throw std::invalid_argument("empty QR block");
     std::vector<Complex> row(size_t(m) * n), a(row.size()), tau(k);
     block.copy_to_host(row.data());
-    for (auto value:row)
+    for (auto value : row)
         if (!std::isfinite(value.real()) || !std::isfinite(value.imag()))
             throw std::invalid_argument("nonfinite QR input");
     for (int i = 0; i < m; ++i)
@@ -638,7 +667,8 @@ BlockKrylovResult krylov(const CoupledOperator &op, const BlockVector &input, Co
     if (block_size < 1 || !input.size())
         throw std::invalid_argument("invalid block Krylov input");
     double norm = input.norm();
-    if (!(norm > 0) || !std::isfinite(norm) || !std::isfinite(dt.real()) || !std::isfinite(dt.imag()))
+    if (!(norm > 0) || !std::isfinite(norm) || !std::isfinite(dt.real()) ||
+        !std::isfinite(dt.imag()))
         throw std::invalid_argument("zero initial norm");
     std::vector<BlockVector> basis;
     basis.reserve(block_size);
@@ -648,7 +678,8 @@ BlockKrylovResult krylov(const CoupledOperator &op, const BlockVector &input, Co
     for (size_t j = 0; j < input.size(); ++j) {
         auto w = op.apply(basis[j]);
         double a = w.dot(basis[j]).real();
-        if (!std::isfinite(a)) throw std::runtime_error("nonfinite block Krylov alpha");
+        if (!std::isfinite(a))
+            throw std::runtime_error("nonfinite block Krylov alpha");
         alpha.push_back(a);
         auto result = [&]() {
             return project_blocks(basis, exponential_coefficients(alpha, beta, norm, dt));
@@ -659,7 +690,8 @@ BlockKrylovResult krylov(const CoupledOperator &op, const BlockVector &input, Co
         if (j)
             w.axpy(-beta[j - 1], basis[j - 1]);
         double b = w.norm();
-        if (!std::isfinite(b)) throw std::runtime_error("nonfinite block Krylov beta");
+        if (!std::isfinite(b))
+            throw std::runtime_error("nonfinite block Krylov beta");
         beta.push_back(b);
         if (b < 100 * input.size() * std::numeric_limits<double>::epsilon())
             return {result(), int(j + 1)};

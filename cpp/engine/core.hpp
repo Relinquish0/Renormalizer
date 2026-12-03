@@ -135,13 +135,16 @@ struct DenseOperator : Operator {
     }
 };
 struct GraphOperator : Operator {
-    struct Step { int left, right; Shape left_axes, right_axes; };
+    struct Step {
+        int left, right;
+        Shape left_axes, right_axes;
+    };
     std::vector<Tensor> constants;
     Shape input_shape, output_permutation;
     std::vector<Step> steps;
     GraphOperator(std::vector<Tensor>, Shape, std::vector<Shape>, Shape,
                   std::vector<std::vector<int>>);
-    Tensor apply(const Tensor&) const override;
+    Tensor apply(const Tensor &) const override;
 };
 struct KrylovResult {
     Tensor value;
