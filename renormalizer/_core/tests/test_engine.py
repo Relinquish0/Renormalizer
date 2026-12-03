@@ -116,3 +116,70 @@ def test_graph_operator(device):
     op=core.GraphOperator([core.Tensor.from_numpy(a,ctx),core.Tensor.from_numpy(b,ctx)],
                           [4,6],[[0,1],[2,3],[1,3]],[0,2],[[0,2],[0,1]])
     np.testing.assert_allclose(op.apply(core.Tensor.from_numpy(x,ctx)).to_numpy(),a@x@b.T,atol=1e-12)
+
+
+@pytest.mark.parametrize('dt',[0.02,-0.02j])
+@pytest.mark.parametrize('density',[False,True])
+def test_native_imaginary_time_and_mpdm(monkeypatch,dt,density):
+    from renormalizer.mps import MpDm
+    model=Model([BasisHalfSpin(i) for i in range(4)],heisenberg_ops(4))
+    op=Mpo(model); initial=Mps.random(model,0,4)
+    if density: initial=MpDm.from_mps(initial)
+    initial.evolve_config=EvolveConfig(EvolveMethod.tdvp_ps)
+    monkeypatch.setenv('RENO_GPU_TDVP','reference')
+    state=NativeMps.from_python(initial,op,0); ref=initial
+    for _ in range(3):
+        state.step(dt); ref=ref.evolve(op,dt)
+    out=state.to_python()
+    np.testing.assert_allclose(out.todense()*out.coeff,ref.todense()*ref.coeff,atol=1e-9,rtol=1e-8)
+    saved=state.to_python().todense()
+    with pytest.raises(ValueError): state.step(float('nan'))
+    np.testing.assert_array_equal(state.to_python().todense(),saved)
+
+
+@pytest.mark.parametrize('devices',['-1','0','0,1'])
+def test_multiset_native_trajectory(monkeypatch,devices):
+    import cupy as cp
+    from renormalizer import BasisSHO
+    from renormalizer.tn import BasisTree,TTNS,MsTTNS,MsTTNO
+    if devices=='0,1' and cp.cuda.runtime.getDeviceCount()<2: pytest.skip('two GPUs required')
+    basis=[BasisSHO('v'+str(i),0.1,3) for i in range(3)]
+    tree=BasisTree.linear(basis)
+    diagonal=Model(basis,[Op(r'b^\dagger b','v'+str(i),0.1*(i+1)) for i in range(3)])
+    coupling=Model(basis,[Op(r'b^\dagger+b','v0',0.02),Op(r'b^\dagger+b','v2',0.03)])
+    initial=MsTTNS.from_ttns_list([TTNS.random(tree,0,3).canonicalise(),TTNS.random(tree,0,3).canonicalise()])
+    operator=MsTTNO(tree,[[diagonal,coupling],[coupling,diagonal]],nset=2)
+    def evolve(mode):
+        monkeypatch.setenv('RENO_MULTISET_CORE',mode)
+        state=initial.copy()
+        for _ in range(4): state=state.evolve(operator,0.2)
+        return state
+    ref=evolve('python')
+    monkeypatch.setenv('RENO_MULTISET_DEVICES',devices)
+    out=evolve('native')
+    for i in range(2): np.testing.assert_allclose(out.todense(i),ref.todense(i),atol=1e-9,rtol=1e-8)
+
+
+@pytest.mark.parametrize('shape',[(2,3,2),(2,3,2,2),(2,2)])
+def test_multiset_mps_graph_and_offset(monkeypatch,shape):
+    import cupy as cp
+    from renormalizer._core.multiset import propagate_mps
+    from renormalizer.multiset.multiset_model import MultisetModel
+    rng=np.random.RandomState(83)
+    # Identity environments and Hermitian site terms make the full local matrix explicit.
+    groups=[]; nset=2
+    h=rng.randn(3,3)+1j*rng.randn(3,3); h=(h+h.conj().T)/10
+    for i in range(nset):
+        groups.append(dict(L=cp.asarray(np.eye(2)[None,:,None,:]),
+                           R=cp.asarray(np.eye(2)[None,:,None,:]),
+                           W=None if len(shape)==2 else cp.asarray(h[None,None,:,:,None]),
+                           alpha_idx=cp.asarray([i]),beta_idx=cp.asarray([i]),
+                           nsite=int(len(shape)!=2),n_pairs=1))
+    mock=object.__new__(MultisetModel); mock.N_electron=2; mock._energy_offset=0.17
+    x=rng.randn(nset*int(np.prod(shape)))+1j*rng.randn(nset*int(np.prod(shape)))
+    from renormalizer.lib import expm_krylov
+    ref,_=expm_krylov(lambda v:mock._apply_hop_batched(v,groups,int(np.prod(shape)),shape),
+                      -0.2j,cp.asarray(x),rtol=1e-8,atol=1e-10)
+    monkeypatch.setenv('RENO_MULTISET_CORE','native'); monkeypatch.setenv('RENO_MULTISET_DEVICES','0')
+    out,_=propagate_mps(groups,cp.asarray(x),shape,nset,-0.2j,0.17)
+    np.testing.assert_allclose(out,cp.asnumpy(ref),atol=1e-10,rtol=1e-9)
