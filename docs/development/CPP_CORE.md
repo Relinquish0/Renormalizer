@@ -77,3 +77,6 @@ sbatch scripts/validate_core.slurm
 
 原始 JSON 与日志在 `/curie-home/zengjj/renormalizer-cpp-audit/` 及本地忽略目录 `audit-results/`。
 GPU、Windows native 编译、native wheel、外部 workspace 和分布式执行尚未验证。
+
+实测结果及适用范围见 [CPP_CORE_RESULTS.md](CPP_CORE_RESULTS.md)。可选核心与数值契约已通过验证，
+但完整 TDVP 的单线程收益约 1%–2%，未达到审计的 10% 端到端目标，因此保持显式启用。

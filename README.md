@@ -11,6 +11,10 @@ The original Renormalizer documentation follows below.
 Architecture review and migration stages: [audit](docs/development/ARCHITECTURE_AUDIT.md).
 Measured CPU timings and reproducibility: [baseline](docs/development/PERFORMANCE_BASELINE.md).
 
+Optional C++ CPU contraction plans: [build and API](docs/development/CPP_CORE.md),
+[validation and measured gains](docs/development/CPP_CORE_RESULTS.md).
+The default execution path remains Python; enable native contractions explicitly.
+
 ![logo](./doc/source/logo.png)
 
 [![CircleCI](https://circleci.com/gh/shuaigroup/Renormalizer.svg?style=svg)](https://app.circleci.com/pipelines/github/shuaigroup/Renormalizer)
