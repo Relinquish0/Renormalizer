@@ -14,13 +14,27 @@ SITE = 'abc,bdef,lfk,cek->adl'
 BOND = 'abc,lbk,ck->al'
 
 
-def install_plan(context, equation, shapes, seen=None):
+def install_plan(context, equation, shapes, seen=None, direct=False):
     shapes = tuple(tuple(map(int, s)) for s in shapes)
     key = equation, shapes
     if seen is not None:
         if key in seen:
             return
         seen.add(key)
+    if direct:
+        inputs, output = equation.split('->')
+        left, right = inputs.split(',')
+        # Match matrix.multi_tensor_contract, including the set construction;
+        # its operand order is not opt_einsum's binary operand order.
+        inputs_set = set(left+right)
+        removed = inputs_set-(inputs_set & set(' '+output))
+        natural = ''.join(x for x in left+right if x not in removed)
+        if natural != output:
+            raise ValueError('reference environment path has a non-natural output')
+        definitions=[(0,1,[left.index(x) for x in removed],
+                      [right.index(x) for x in removed],list(range(len(output))))]
+        require()._register_reference_plan(context,equation,shapes,definitions)
+        return
     expression = oe.contract_expression(equation, *shapes, optimize='optimal')
     definitions = []
     for indices, removed, equation_step, _, blas in expression.contraction_list:
@@ -46,7 +60,7 @@ def install_mps_plans(context, mps, mpo):
     operator_shapes = [tuple(w.shape) for w in mpo]
 
     def plan(equation, shapes):
-        install_plan(context, equation, shapes, seen)
+        install_plan(context, equation, shapes, seen, direct=equation not in (SITE,BOND))
 
     def environments(i, dl, dr):
         wl, p, _, wr = operator_shapes[i]
