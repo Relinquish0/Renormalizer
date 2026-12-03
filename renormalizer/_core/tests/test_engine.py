@@ -200,3 +200,40 @@ def test_native_capabilities_are_explicit():
     state._mp[0]='a-disk-backed-tensor.npy'
     with pytest.raises(NotImplementedError,match='disk-backed'):
         NativeMps.from_python(state,op,-1)
+
+
+@pytest.mark.parametrize('device',[-1,0])
+@pytest.mark.parametrize('left_system',[False,True])
+def test_native_multicharge_qr(device,left_system):
+    core=require(); ctx=core.Context(device); rng=np.random.RandomState(719)
+    left=np.array([[0,1],[1,0],[2,1]]*5)
+    right=np.array([[2,0],[1,1],[0,0]]*3); total=np.array([2,1])
+    a=rng.randn(15,9)+1j*rng.randn(15,9)
+    a[~np.all(left[:,None,:]+right[None,:,:]==total,axis=-1)]=0
+    a=a[::-1]; left=left[::-1]
+    tensor=core.Tensor.from_numpy(a,ctx)
+    u,ql,v,qr=core.qn_qr(tensor,left.tolist(),right.tolist(),total.tolist(),left_system)
+    u,v=u.to_numpy(),v.to_numpy()
+    np.testing.assert_allclose(u@v.T,a,rtol=1e-12,atol=1e-12)
+    iso=u.conj().T@u if left_system else v.T@v.conj()
+    np.testing.assert_allclose(iso,np.eye(len(ql)),atol=1e-12)
+    assert np.count_nonzero(u[~np.all(left[:,None,:]==np.array(ql)[None,:,:],axis=-1)])==0
+    assert np.count_nonzero(v[~np.all(right[:,None,:]==np.array(qr)[None,:,:],axis=-1)])==0
+
+
+@pytest.mark.parametrize('device',[-1,0])
+def test_empty_and_noncontiguous_storage(device):
+    core=require(); ctx=core.Context(device)
+    source=np.arange(24.).reshape(2,3,4)[::-1,:,::2]
+    tensor=core.Tensor.from_numpy(source,ctx)
+    np.testing.assert_array_equal(tensor.to_numpy(),source)
+    a=core.Tensor.from_numpy(np.empty((2,0),complex),ctx)
+    b=core.Tensor.from_numpy(np.empty((0,3),complex),ctx)
+    np.testing.assert_array_equal(core.contract(a,b,[1],[0]).to_numpy(),np.zeros((2,3)))
+    empty=core.Tensor.from_numpy(np.empty((0,3)),ctx)
+    assert empty.clone().to_numpy().shape==(0,3)
+    with pytest.raises(ValueError): core.Tensor(None,[2],core.DType.complex128)
+    with pytest.raises(ValueError): core.Tensor(ctx,[-1,2],core.DType.complex128)
+    high=core.Tensor.from_numpy(np.zeros((1,)*17),ctx)
+    with pytest.raises(ValueError,match='rank'):
+        core.BlockSparseTensor.from_dense(high,[[[0]]]*17,[1]*17,[0])

@@ -1,0 +1,76 @@
+"""Validate and summarize a completed paired FMO chi=64 benchmark directory."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+
+
+def compare(root):
+    reports = {mode: json.loads((root / mode / 'result.json').read_text())
+               for mode in ('python', 'native')}
+    reference, native = reports['python'], reports['native']
+    for key in ('chi', 'steps', 'dt', 'sites', 'example_sha256', 'initial_sha256', 'gpu'):
+        if reference[key] != native[key]:
+            raise ValueError('Benchmark conditions differ: ' + key)
+    if (reference['chi'], reference['steps'], reference['dt'], reference['sites']) != (64, 250, 160, 252):
+        raise ValueError('Final comparison requires the full original FMO chi=64 protocol')
+    trajectory = {mode: np.load(root / mode / 'trajectory.npz') for mode in reports}
+    errors = {}
+    # Tolerances fixed before examining the full trajectory.
+    tolerances = dict(energy=(1e-6, 1e-9), electron=(1e-6, 1e-8),
+                      phonon=(1e-6, 1e-8), entropy=(1e-6, 1e-8))
+    np.testing.assert_array_equal(trajectory['python']['time'], np.arange(251)*160)
+    np.testing.assert_array_equal(trajectory['native']['time'], trajectory['python']['time'])
+    failures = []
+    for key, (rtol, atol) in tolerances.items():
+        a, b = trajectory['python'][key], trajectory['native'][key]
+        if a.shape != b.shape or a.shape[0] != 251:
+            raise ValueError('Incomplete trajectory: ' + key)
+        finite = bool(np.isfinite(a).all() and np.isfinite(b).all())
+        passed = finite and bool(np.allclose(a, b, rtol=rtol, atol=atol))
+        errors[key] = dict(shape=list(a.shape), max_abs=float(np.max(np.abs(a-b))),
+                           relative_l2=float(np.linalg.norm(a-b)/max(np.linalg.norm(a), 1e-300)),
+                           rtol=rtol, atol=atol, passed=passed)
+        if not passed:
+            failures.append(key)
+    state_error = native['final_difference_qr_norm']
+    if not np.isfinite(state_error) or state_error > 1e-6:
+        failures.append('final_state')
+    for mode, result in reports.items():
+        if len(result['evolution_seconds']) != 250 or len(result['observation_seconds']) != 251:
+            raise ValueError('Incomplete timing samples: ' + mode)
+        if not np.isfinite(result['final_norm']) or abs(result['final_norm']-1) > 1e-10:
+            failures.append(mode+'_norm')
+    timing = {}
+    for mode, result in reports.items():
+        timing[mode] = dict(
+            propagation_seconds=float(sum(result['evolution_seconds'])),
+            observations_seconds=float(sum(result['observation_seconds'][1:])),
+            output_seconds=float(sum(result['dump_seconds'])),
+            full_workload_seconds=result['full_evolution_workload_seconds'],
+            initialization_seconds=result['initialization_seconds'],
+            native_import_seconds=result.get('native_import_seconds', 0),
+            propagation_step_median=float(np.median(result['evolution_seconds'])))
+    checksums = {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
+                 for mode in reports for path in (root/mode/'result.json', root/mode/'trajectory.npz')}
+    summary = dict(complete=True, numerical_passed=not failures, failures=failures,
+                   steps=250, chi=64, gpu=reference['gpu'], timings=timing,
+                   propagation_speedup=timing['python']['propagation_seconds']/timing['native']['propagation_seconds'],
+                   full_workload_speedup=timing['python']['full_workload_seconds']/timing['native']['full_workload_seconds'],
+                   trajectory_errors=errors, final_state_qr_difference=state_error,
+                   state_difference_atol=1e-6,
+                   hermiticity_witness=native['mpo_hermiticity_witness'],
+                   source_commits={mode: value['source_commit'] for mode, value in reports.items()},
+                   artifact_sha256=checksums)
+    (root/'comparison.json').write_text(json.dumps(summary, indent=2))
+    print(json.dumps(summary, indent=2))
+    return not failures
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory', type=Path)
+    args = parser.parse_args()
+    raise SystemExit(0 if compare(args.directory) else 1)

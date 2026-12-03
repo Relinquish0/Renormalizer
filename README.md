@@ -28,6 +28,10 @@ Optional resident GPU TDVP and GPU QN QR/RQ/SVD exploration:
 [implementation, validated modes and SAI results](docs/development/GPU_TDVP.md).
 Resident MPS sweeps are opt-in; unsupported methods keep their reference path in auto mode.
 
+Owned C++ tensors, complete native MPS sweeps, and unified Multiset/multi-GPU
+local propagation: [native engine API and boundaries](docs/development/NATIVE_ENGINE.md).
+The imported Multiset reference and the original Python paths remain available.
+
 ![logo](./doc/source/logo.png)
 
 [![CircleCI](https://circleci.com/gh/shuaigroup/Renormalizer.svg?style=svg)](https://app.circleci.com/pipelines/github/shuaigroup/Renormalizer)
