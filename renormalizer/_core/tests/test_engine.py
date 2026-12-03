@@ -73,10 +73,46 @@ def test_complete_native_sweep(monkeypatch,device,qn):
     np.testing.assert_allclose(before.to_python().todense(),state.todense(),atol=1e-13)
 
 
-def test_coupled_native_execution():
+@pytest.mark.parametrize('devices',[[-1,-1],[0,0],[0,1]])
+def test_coupled_native_execution(devices):
+    if 1 in devices:
+        import cupy
+        if cupy.cuda.runtime.getDeviceCount()<2: pytest.skip('requires two allocated GPUs')
     rng=np.random.RandomState(12); shapes=[(5,),(7,)]
     h=rng.normal(size=(12,12))+1j*rng.normal(size=(12,12)); h=(h+h.conj().T)/10
     x=rng.normal(size=12)+1j*rng.normal(size=12)
-    group=ExecutionGroup([0,0]); op=group.dense_operator({(0,0):h[:5,:5],(0,1):h[:5,5:],(1,0):h[5:,:5],(1,1):h[5:,5:]},shapes)
+    group=ExecutionGroup(devices); op=group.dense_operator({(0,0):h[:5,:5],(0,1):h[:5,5:],(1,0):h[5:,:5],(1,1):h[5:,5:]},shapes)
     v=group.vector([x[:5],x[5:]]); out,n=group.propagate(op,v,-0.1j)
     np.testing.assert_allclose(np.concatenate([t.to_numpy() for t in out.parts]),expm(-0.1j*h)@x,rtol=1e-9,atol=1e-10)
+
+
+def test_cuda_import_ownership_and_device_restore():
+    import cupy as cp
+    core=require()
+    original=cp.arange(24,dtype=cp.complex128).reshape(2,3,4)
+    expected=cp.asnumpy(original)
+    context=core.Context(0)
+    tensor=core.Tensor.from_cuda(original,context)
+    original[:]=0
+    np.testing.assert_array_equal(tensor.to_numpy(),expected)
+    view=cp.asarray(tensor)
+    del tensor; gc.collect()
+    np.testing.assert_array_equal(cp.asnumpy(view),expected)
+    if cp.cuda.runtime.getDeviceCount()>1:
+        cp.cuda.Device(1).use()
+        other=core.Context(0)
+        assert cp.cuda.runtime.getDevice()==1
+        del other; gc.collect()
+        assert cp.cuda.runtime.getDevice()==1
+        cp.cuda.Device(0).use()
+
+
+@pytest.mark.parametrize('device',[-1,0])
+def test_graph_operator(device):
+    core=require(); ctx=core.Context(device); rng=np.random.RandomState(26)
+    a=rng.randn(3,4)+1j*rng.randn(3,4)
+    b=rng.randn(5,6)+1j*rng.randn(5,6)
+    x=rng.randn(4,6)+1j*rng.randn(4,6)
+    op=core.GraphOperator([core.Tensor.from_numpy(a,ctx),core.Tensor.from_numpy(b,ctx)],
+                          [4,6],[[0,1],[2,3],[1,3]],[0,2],[[0,2],[0,1]])
+    np.testing.assert_allclose(op.apply(core.Tensor.from_numpy(x,ctx)).to_numpy(),a@x@b.T,atol=1e-12)

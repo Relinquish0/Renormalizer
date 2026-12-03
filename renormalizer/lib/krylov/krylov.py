@@ -24,7 +24,7 @@ def _expm_krylov(alpha, beta, V, v_norm, dt):
     return V @ xp.asarray(u_hess @ (v_norm * np.exp(dt*w_hess) * u_hess[0]))
 
 
-def expm_krylov(Afunc, dt, vstart: xp.ndarray, block_size=50):
+def expm_krylov(Afunc, dt, vstart: xp.ndarray, block_size=50, rtol=1e-5, atol=1e-8):
     """
     Compute Krylov subspace approximation of the matrix exponential
     applied to input vector: `expm(dt*A)*v`.
@@ -75,7 +75,7 @@ def expm_krylov(Afunc, dt, vstart: xp.ndarray, block_size=50):
 
         if 3 < j and j % 2 == 0:
             new_res = _expm_krylov(alpha[:j+1], beta[:j], V[:j+1].T, nrmv, dt)
-            if res is not None and xp.allclose(res, new_res):
+            if res is not None and xp.allclose(res, new_res, rtol=rtol, atol=atol):
                 return new_res, j+1
             else:
                 res = new_res
