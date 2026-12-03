@@ -54,7 +54,8 @@ def test_native_krylov_and_local_operator(device):
 
 @pytest.mark.parametrize('device',[-1,0])
 @pytest.mark.parametrize('qn',[0,3])
-def test_complete_native_sweep(monkeypatch,device,qn):
+@pytest.mark.parametrize('to_right',[False,True])
+def test_complete_native_sweep(monkeypatch,device,qn,to_right):
     monkeypatch.setenv('RENO_GPU_TDVP','reference'); monkeypatch.setenv('RENO_ENV_STORAGE','host')
     monkeypatch.setenv('RENO_QN_BACKEND','python'); monkeypatch.setenv('RENO_OE_PATH_CACHE','0')
     np.random.seed(33)
@@ -63,6 +64,8 @@ def test_complete_native_sweep(monkeypatch,device,qn):
         for i in range(5): terms.extend([Op('sigma_z sigma_z',[i,i+1],0.25,qn=[0,0]),Op('sigma_+ sigma_-',[i,i+1],0.5,qn=[-1,1]),Op('sigma_- sigma_+',[i,i+1],0.5,qn=[1,-1])])
     else: basis=[BasisHalfSpin(i) for i in range(6)]; terms=heisenberg_ops(6)
     model=Model(basis,terms); op=Mpo(model); state=Mps.random(model,qn,8)
+    if to_right: state.ensure_right_canonical()
+    else: state.ensure_left_canonical()
     state.evolve_config=EvolveConfig(EvolveMethod.tdvp_ps)
     engine=NativeMps.from_python(state,op,device); before=engine.copy(); ref=state.copy()
     for _ in range(3):
@@ -237,3 +240,17 @@ def test_empty_and_noncontiguous_storage(device):
     high=core.Tensor.from_numpy(np.zeros((1,)*17),ctx)
     with pytest.raises(ValueError,match='rank'):
         core.BlockSparseTensor.from_dense(high,[[[0]]]*17,[1]*17,[0])
+
+
+def test_failed_local_solve_restores_state():
+    model=Model([BasisHalfSpin(i) for i in range(4)],heisenberg_ops(4))
+    op=Mpo(model); initial=Mps.random(model,0,4)
+    initial.evolve_config=EvolveConfig(EvolveMethod.tdvp_ps)
+    op[0]=np.full(op[0].shape,np.nan)
+    state=NativeMps.from_python(initial,op,0)
+    before=[t.to_numpy() for t in state.state.export_sites()]
+    center,direction=state.state.center,state.state.to_right
+    with pytest.raises(RuntimeError,match='nonfinite'):
+        state.step(0.1)
+    assert (state.state.center,state.state.to_right)==(center,direction)
+    for a,b in zip(before,state.state.export_sites()): np.testing.assert_array_equal(a,b.to_numpy())
