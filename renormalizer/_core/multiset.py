@@ -20,6 +20,18 @@ def _group(devices):
     return ExecutionGroup(devices)
 
 
+@lru_cache(maxsize=512)
+def _path(equation, shapes):
+    path, _ = oe.contract_path(equation, *shapes, shapes=True, optimize="greedy")
+    return tuple(tuple(pair) for pair in path)
+
+
+def clear_execution_cache():
+    """Release cached device contexts and shape-only plans between workloads."""
+    _group.cache_clear()
+    _path.cache_clear()
+
+
 def _host(value):
     return value.get() if hasattr(value, "get") else np.asarray(value)
 
@@ -75,8 +87,7 @@ def propagate(hop, initial, dt):
             # Plan by shapes, once per pair/local solve; never during a matvec.
             equation = ",".join("".join(oe.get_symbol(i) for i in axes) for axes in native_labels)
             equation += "->" + "".join(oe.get_symbol(i) for i in output)
-            path, _ = oe.contract_path(equation, *[tuple(v.shape) for v in values],
-                                       tuple(shape), shapes=True, optimize="greedy")
+            path = _path(equation, tuple(tuple(v.shape) for v in values) + (tuple(shape),))
             operator.add_term(target, source, core.GraphOperator(values, list(shape),
                                                                  native_labels, output, path))
     vector = core.BlockVector([_tensor(initial[i].reshape(shape), contexts[i]) for i in range(nset)])
