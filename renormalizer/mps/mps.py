@@ -1293,7 +1293,8 @@ class Mps(MatrixProduct):
         if gpu_mode != 'reference':
             from renormalizer.mps.backend import USE_GPU
             supported = (USE_GPU and self.evolve_config.ivp_solver == 'krylov' and isinstance(mpo, Mpo)
-                         and not any(isinstance(x, str) for x in mps._mp))
+                         and not any(isinstance(x, str) for x in mps._mp)
+                         and not any(isinstance(x, str) for x in mpo._mp))
             if supported:
                 from renormalizer.mps.gpu_tdvp import evolve_ps_resident
                 return evolve_ps_resident(mps, mpo, evolve_dt)

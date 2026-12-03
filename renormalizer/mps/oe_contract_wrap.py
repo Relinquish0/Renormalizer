@@ -7,7 +7,7 @@ from functools import lru_cache
 import opt_einsum as oe
 import numpy as np
 
-from renormalizer.mps.backend import MEMORY_ERRORS, ARRAY_TYPES, xp
+from renormalizer.mps.backend import MEMORY_ERRORS, ARRAY_TYPES, xp, USE_GPU
 
 
 logger = logging.getLogger(__name__)
@@ -20,14 +20,14 @@ _DETERMINISTIC_OPTIMIZERS = frozenset((
 
 
 def _cache_enabled(kwargs, expression=False):
-    """Unusual/custom options and GPU execution keep the original code path."""
+    """Unusual/custom options keep the original code path."""
     allowed = {'optimize', 'memory_limit', 'use_blas'}
     allowed |= {'constants'} if expression else {'out', 'backend'}
     optimize = kwargs.get('optimize')
     return (os.environ.get('RENO_OE_PATH_CACHE', '1') == '1'
             and set(kwargs) <= allowed
             and isinstance(optimize, str) and optimize in _DETERMINISTIC_OPTIMIZERS
-            and kwargs.get('backend', 'auto') in ('auto', 'numpy')
+            and kwargs.get('backend', 'auto') in ('auto', 'numpy', 'cupy')
             and isinstance(kwargs.get('use_blas', True), bool)
             and isinstance(kwargs.get('memory_limit'), (type(None), int, float, str)))
 
@@ -48,12 +48,23 @@ def _canonical_equation(args):
 
 def _metadata(operands):
     # No array or device object is stored in the cache key.
-    return tuple((x.dtype.str, tuple(x.strides)) if type(x) is np.ndarray else None for x in operands)
+    def describe(x):
+        if type(x) is np.ndarray: return ('numpy', x.dtype.str, tuple(x.strides))
+        if USE_GPU and type(x) is xp.ndarray: return ('cupy', int(x.device.id), x.dtype.str, tuple(x.strides))
+        return None
+    return tuple(describe(x) for x in operands)
+
+
+def _array_backend(operands):
+    if all(type(x) is np.ndarray for x in operands): return 'numpy'
+    if USE_GPU and all(type(x) is xp.ndarray for x in operands) and len({x.device.id for x in operands}) == 1:
+        return 'cupy'
+    return None
 
 
 @lru_cache(maxsize=256)
 def _cached_expression(equation, shapes, metadata, optimize, memory_limit, use_blas):
-    # With no constants and CPU NumPy execution this object holds only the
+    # With no constants and native NumPy/CuPy execution this object holds only the
     # contraction metadata. Every invocation supplies ALL current arrays.
     return oe.contract_expression(equation, *shapes, optimize=optimize,
                                   memory_limit=memory_limit, use_blas=use_blas)
@@ -80,12 +91,13 @@ def path_cache_info():
 
 def _contract_cached(args, kwargs):
     equation, operands = _canonical_equation(args)
-    if not all(type(x) is np.ndarray for x in operands):
+    backend = _array_backend(operands)
+    if backend is None or kwargs.get('backend', 'auto') not in ('auto', backend):
         return oe.contract(*args, **kwargs)
     shapes = tuple(tuple(x.shape) for x in operands)
     expr = _cached_expression(equation, shapes, _metadata(operands),
                               kwargs['optimize'], kwargs.get('memory_limit'), kwargs.get('use_blas', True))
-    return expr(*operands, out=kwargs.get('out'), backend='numpy')
+    return expr(*operands, out=kwargs.get('out'), backend=backend)
 
 
 def _expression_cached(args, kwargs):
@@ -99,7 +111,7 @@ def _expression_cached(args, kwargs):
     if len(set(constants)) != len(constants) or any(i < 0 or i >= len(args)-1 for i in constants):
         return oe.contract_expression(*args, **kwargs)
     arrays = args[1:]
-    if any(type(arrays[i]) is not np.ndarray for i in constants):
+    if constants and _array_backend([arrays[i] for i in constants]) is None:
         return oe.contract_expression(*args, **kwargs)
     dummy = tuple(x if i in constants else _ShapeOnly(tuple(x)) for i, x in enumerate(arrays))
     equation, operands = _canonical_equation((args[0],) + dummy)

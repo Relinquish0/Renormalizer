@@ -50,7 +50,7 @@ def main():
         'commit':os.environ.get('AUDIT_SOURCE_COMMIT'),'device':props['name'].decode(),
         'cupy':cp.__version__,'numpy':np.__version__,'samples':5,'warmups':2,
         'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        'auto_thresholds_complex128':{'qr':32768,'svd':131072},'baseline':'reference sweep + device environments + native CPU QN'},'decompositions':[],'trajectories':[]}
+        'auto_thresholds_complex128':{'qr':32768,'svd':131072},'baseline':'reference sweep + device environments + native CPU QN; GPU planning cache off'},'decompositions':[],'trajectories':[]}
     args.output.parent.mkdir(parents=True,exist_ok=True)
     def save(): args.output.write_text(json.dumps(result,indent=2))
     for size,sectors in ((32,1),(128,1),(256,1),(512,1),(256,8),(512,8)):
@@ -82,8 +82,9 @@ def main():
     del device,outputs,ctxs,u,s,v,out,reconstructed
     gc.collect(); sync(); cp.get_default_memory_pool().free_all_blocks()
     def select(mode):
-        os.environ['RENO_GPU_TDVP']='reference' if mode=='reference' else 'resident'
-        os.environ['RENO_GPU_QN']='host' if mode=='reference' else mode
+        os.environ['RENO_GPU_TDVP']='reference' if mode in ('reference','cached-reference') else 'resident'
+        os.environ['RENO_GPU_QN']='host' if mode in ('reference','cached-reference') else mode
+        os.environ['RENO_OE_PATH_CACHE']='0' if mode=='reference' else '1'
     for n,bond,qn in ((8,16,0),(12,32,6),(20,64,0),(20,128,0),(20,256,0)):
         select('reference')
         if qn:
@@ -99,7 +100,7 @@ def main():
                 out=out.evolve(op,0.01)
                 details.append(getattr(out.evolve_config,'gpu_stats',{}))
             return out,details
-        modes=['reference','host','device','auto']; samples={m:[] for m in modes}; outputs={}; details={}
+        modes=['reference','cached-reference','host','device','auto']; samples={m:[] for m in modes}; outputs={}; details={}
         for mode in modes:
             select(mode)
             for _ in range(2): outputs[mode],details[mode]=run(); sync()
@@ -118,7 +119,7 @@ def main():
             assert list(out.bond_dims)==list(ref.bond_dims)
             checks[mode]={'relative_dense_state_error':err,'energy_difference':ed,'bond_dims':list(map(int,out.bond_dims))}
         for repeat in range(5):
-            for mode in modes[repeat%4:]+modes[:repeat%4]:
+            for mode in modes[repeat%len(modes):]+modes[:repeat%len(modes)]:
                 select(mode); sync(); start=time.perf_counter(); run(); sync(); samples[mode].append(time.perf_counter()-start)
         transfers={}; memory={}
         for mode in modes:

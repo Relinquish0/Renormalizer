@@ -109,3 +109,21 @@ def test_unsupported_method_fallback(monkeypatch):
     monkeypatch.setenv('RENO_GPU_TDVP','auto'); out=state.evolve(op,0.01)
     monkeypatch.setenv('RENO_GPU_TDVP','reference'); ref=state.evolve(op,0.01)
     np.testing.assert_allclose(out.todense(),ref.todense(),rtol=1e-10,atol=1e-10)
+
+
+def test_gpu_planning_cache_live_arrays(monkeypatch):
+    import gc,weakref
+    from renormalizer.mps import oe_contract_wrap as wrap
+    monkeypatch.setenv('RENO_OE_PATH_CACHE','1'); wrap.clear_path_cache()
+    a=xp.arange(12.).reshape(3,4); b=xp.ones((4,2))
+    for i in range(3):
+        np.testing.assert_allclose(xp.asnumpy(wrap.oe_contract('ab,bc->ac',a,b)),xp.asnumpy(a@b))
+        a+=1
+    info=wrap.path_cache_info(); assert info['expressions']['misses']==1 and info['expressions']['hits']==2
+    for i in range(3):
+        a+=1
+        expr=wrap.oe_contract_expression('ab,bc->ac',a,b.shape,constants=[0])
+        np.testing.assert_allclose(xp.asnumpy(expr(b)),xp.asnumpy(a@b))
+    assert wrap.path_cache_info()['paths']['misses']==1
+    ref=weakref.ref(a); del expr,a; gc.collect(); assert ref() is None
+    wrap.clear_path_cache()
