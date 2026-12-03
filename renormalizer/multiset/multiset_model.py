@@ -8,6 +8,7 @@ import numpy as np
 from scipy import stats
 
 from renormalizer.lib import expm_krylov
+from renormalizer._core.multiset import propagate_mps
 from renormalizer.model.model import Model
 from renormalizer.model.op import Op
 from renormalizer.mps import Mps
@@ -625,7 +626,11 @@ class MultisetModel:
                 ivp_eq = lambda Y: self._apply_hop_batched(Y, batched_data, dim, shape_imps)
                 ivp_eq._reno_vector_block_count = self.N_electron
                 if self.evolve_config.ivp_solver == "krylov":
-                    mps_t, j = expm_krylov(ivp_eq, -1j * evolve_dt / 2, Y0, block_size=KRYLOV_BLOCK_SIZE)
+                    result = propagate_mps(batched_data, Y0, shape_imps, self.N_electron,
+                                           -1j * evolve_dt / 2, self._energy_offset)
+                    mps_t, j = result if result is not None else expm_krylov(
+                        ivp_eq, -1j * evolve_dt / 2, Y0, block_size=KRYLOV_BLOCK_SIZE, rtol=1e-8, atol=1e-10)
+                    mps_t = asxp(mps_t)
 
                 mps_t = mps_t.reshape((self.N_electron,) + tuple(shape_imps))
                 local_steps.append(j)
@@ -675,7 +680,11 @@ class MultisetModel:
                     if self.evolve_config.ivp_solver == "krylov":
                         ivp_eq_Ut = lambda Y: self._apply_hop_batched(Y, batched_u, dimU, shapeU)
                         ivp_eq_Ut._reno_vector_block_count = self.N_electron
-                        Ut, j2 = expm_krylov(ivp_eq_Ut, 1j * evolve_dt / 2, U0, block_size=KRYLOV_BLOCK_SIZE)
+                        result = propagate_mps(batched_u, U0, shapeU, self.N_electron,
+                                               1j * evolve_dt / 2, self._energy_offset)
+                        Ut, j2 = result if result is not None else expm_krylov(
+                            ivp_eq_Ut, 1j * evolve_dt / 2, U0, block_size=KRYLOV_BLOCK_SIZE, rtol=1e-8, atol=1e-10)
+                        Ut = asxp(Ut)
 
                     local_steps.append(j2)
                     Ut = Ut.reshape(self.N_electron, dimU)
@@ -717,7 +726,11 @@ class MultisetModel:
                     ivp_eq_Ct = lambda Y: self._apply_hop_batched(Y, batched_c, dimC, shapeC)
                     ivp_eq_Ct._reno_vector_block_count = self.N_electron
                     if self.evolve_config.ivp_solver == "krylov":
-                        Ct, j2 = expm_krylov(ivp_eq_Ct, 1j * evolve_dt / 2, C0, block_size=KRYLOV_BLOCK_SIZE)
+                        result = propagate_mps(batched_c, C0, shapeC, self.N_electron,
+                                               1j * evolve_dt / 2, self._energy_offset)
+                        Ct, j2 = result if result is not None else expm_krylov(
+                            ivp_eq_Ct, 1j * evolve_dt / 2, C0, block_size=KRYLOV_BLOCK_SIZE, rtol=1e-8, atol=1e-10)
+                        Ct = asxp(Ct)
 
                     local_steps.append(j2)
                     Ct = Ct.reshape(self.N_electron, dimC)

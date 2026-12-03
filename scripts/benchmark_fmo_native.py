@@ -136,6 +136,10 @@ class TimedDynamics(OriginalDynamics):
                 overlap = self.latest_mps.conj().dot(ref)
                 report["final_overlap"] = [float(overlap.real), float(overlap.imag)]
                 report["final_state_distance"] = float(np.sqrt(max(0, self.latest_mps.mp_norm**2 + ref.mp_norm**2 - 2*overlap.real)))
+                # Direct-sum subtraction followed by QR avoids cancellation in 2-2*overlap.
+                difference = self.latest_mps.add(ref.scale(-1))
+                difference.canonicalise()
+                report["final_difference_qr_norm"] = float(difference.mp_norm)
         (args.output / "result.json").write_text(json.dumps(report, indent=2))
         return result
 

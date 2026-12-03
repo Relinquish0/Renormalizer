@@ -627,6 +627,7 @@ static void indexed_copy(Tensor &out, const Tensor &in, const std::vector<Shape>
                          bool reverse) {
     const auto &dense = reverse ? out : in;
     const auto &block = reverse ? in : out;
+    std::lock_guard<std::recursive_mutex> lock(dense.context()->mutex);
     if (indices.size() != dense.shape.size())
         throw std::invalid_argument("index rank mismatch");
     std::vector<int64_t> flat;

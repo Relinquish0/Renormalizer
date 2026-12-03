@@ -28,8 +28,11 @@ def _tensor(value, context):
     core = require()
     if hasattr(value, "__cuda_array_interface__"):
         import cupy
-        return core.Tensor.from_cuda(cupy.ascontiguousarray(value, dtype=np.complex128), context)
-    return core.Tensor.from_numpy(np.ascontiguousarray(value, dtype=np.complex128), context)
+        if context.device < 0:
+            value = value.get()
+        else:
+            return core.Tensor.from_cuda(cupy.asarray(value, dtype=np.complex128).copy(order="C"), context)
+    return core.Tensor.from_numpy(np.asarray(value, dtype=np.complex128).copy(order="C"), context)
 
 
 def propagate(hop, initial, dt):
@@ -80,3 +83,35 @@ def propagate(hop, initial, dt):
     value, iterations = core.block_krylov(operator, vector, complex(dt), 50, 1e-8, 1e-10)
     # The current reference tree owns host node arrays. Export once per local solve.
     return np.stack([part.to_numpy() for part in value.parts]).ravel(), iterations
+
+
+def propagate_mps(groups, initial, shape, nset, dt, offset=0):
+    """Adapt legacy Multiset-MPS/MPDM pair blocks to the same execution graph."""
+    if os.environ.get("RENO_MULTISET_CORE", "python") == "python":
+        return None
+    from types import SimpleNamespace
+    specs = []
+    for group in groups:
+        if group["nsite"] == 0:
+            equation = "abc,lbk,ck->al"
+        elif len(shape) == 3:
+            equation = "abc,lfk,bdef,cek->adl"
+        elif len(shape) == 4:
+            equation = "abc,lfk,bdef,cegk->adgl"
+        else:
+            raise ValueError("Unsupported Multiset local layout")
+        inputs, output = equation.split("->")
+        specs.append(dict(native_labels=[list(x) for x in inputs.split(",")],
+                          native_output=list(output),
+                          dynamic_args=(group["L"], group["R"]),
+                          native_constants=() if group["nsite"] == 0 else (group["W"],),
+                          alpha_idx=group["alpha_idx"], beta_idx=group["beta_idx"],
+                          n_pairs=group["n_pairs"]))
+    if offset:
+        axes = list(range(len(shape)))
+        specs.append(dict(native_labels=[[], axes], native_output=axes,
+                          dynamic_args=(np.full(nset, -offset, dtype=complex),),
+                          native_constants=(), alpha_idx=np.arange(nset),
+                          beta_idx=np.arange(nset), n_pairs=nset))
+    hop = SimpleNamespace(native_specs=specs, native_shape=tuple(shape))
+    return propagate(hop, initial.reshape((nset,) + tuple(shape)), dt)

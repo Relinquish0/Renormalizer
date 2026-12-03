@@ -444,6 +444,8 @@ MpsEngine::MpsEngine(std::vector<Tensor> values, std::vector<Tensor> operators,
         physical.size() != values.size() || center < 0 || center >= int(values.size()))
         throw std::invalid_argument("MPS metadata mismatch");
     context = values[0].context();
+    if (center != (to_right ? 0 : int(values.size()) - 1))
+        throw std::invalid_argument("native sweep requires an endpoint canonical center");
     sites.resize(values.size());
     for (size_t i = 0; i < values.size(); ++i) {
         if (values[i].context() != context || operators[i].context() != context ||
@@ -452,6 +454,8 @@ MpsEngine::MpsEngine(std::vector<Tensor> values, std::vector<Tensor> operators,
         if (values[i].shape.size() != 3 || operators[i].shape.size() != 4)
             throw std::invalid_argument("MPS/MPO rank mismatch");
         set_site(i, values[i]);
+        if (!allclose(values[i], sites[i].dense(), 0, 0))
+            throw std::invalid_argument("initial MPS contains forbidden QN entries");
         mpo.push_back(operators[i].clone());
     }
 }
@@ -594,7 +598,7 @@ BlockVector CoupledOperator::apply(const BlockVector &x) const {
         throw std::invalid_argument("coupled operator dimensions");
     BlockVector out;
     for (size_t i = 0; i < shapes.size(); ++i) {
-        if (x.parts[i].shape != shapes[i])
+        if (x.parts[i].shape != shapes[i] || x.parts[i].context() != contexts[i])
             throw std::invalid_argument("block vector shape mismatch");
         out.parts.emplace_back(contexts[i], shapes[i], DType::c128, true);
     }
@@ -627,7 +631,7 @@ BlockKrylovResult krylov(const CoupledOperator &op, const BlockVector &input, Co
     if (block_size < 1 || !input.size())
         throw std::invalid_argument("invalid block Krylov input");
     double norm = input.norm();
-    if (!(norm > 0))
+    if (!(norm > 0) || !std::isfinite(norm) || !std::isfinite(dt.real()) || !std::isfinite(dt.imag()))
         throw std::invalid_argument("zero initial norm");
     std::vector<BlockVector> basis;
     basis.reserve(block_size);
@@ -637,6 +641,7 @@ BlockKrylovResult krylov(const CoupledOperator &op, const BlockVector &input, Co
     for (size_t j = 0; j < input.size(); ++j) {
         auto w = op.apply(basis[j]);
         double a = w.dot(basis[j]).real();
+        if (!std::isfinite(a)) throw std::runtime_error("nonfinite block Krylov alpha");
         alpha.push_back(a);
         auto result = [&]() {
             return project_blocks(basis, exponential_coefficients(alpha, beta, norm, dt));
@@ -647,6 +652,7 @@ BlockKrylovResult krylov(const CoupledOperator &op, const BlockVector &input, Co
         if (j)
             w.axpy(-beta[j - 1], basis[j - 1]);
         double b = w.norm();
+        if (!std::isfinite(b)) throw std::runtime_error("nonfinite block Krylov beta");
         beta.push_back(b);
         if (b < 100 * input.size() * std::numeric_limits<double>::epsilon())
             return {result(), int(j + 1)};

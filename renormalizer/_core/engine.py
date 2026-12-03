@@ -32,6 +32,9 @@ class NativeMps:
     @classmethod
     def from_python(cls,mps,mpo,device=0):
         core=require()
+        from renormalizer.utils import EvolveMethod
+        if mps.evolve_config.method != EvolveMethod.tdvp_ps or mps.evolve_config.adaptive:
+            raise NotImplementedError('native MPS engine requires fixed-step single-site TDVP-PS')
         if mps.dtype not in (np.dtype('float64'),np.dtype('complex128')):
             raise TypeError('native MPS engine currently computes in complex128')
         if mps.evolve_config.ivp_solver!='krylov': raise NotImplementedError('native engine requires Krylov')

@@ -175,6 +175,7 @@ struct MpsEngine {
     void step(Complex dt);
     std::vector<Tensor> export_sites() const;
     MpsEngine clone() const {
+        std::lock_guard<std::recursive_mutex> lock(context->mutex);
         return *this;
     }
 };
