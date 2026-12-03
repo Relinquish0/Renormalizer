@@ -15,7 +15,7 @@ authors = [
 ]
 maintainers = [{ name = "Weitang Li", email = "liwt31@gmail.com" }]
 
-license = "Apache-2.0" 
+license = { file = "LICENSE" }
 readme = "README.md"
 requires-python = ">=3.6"
 
@@ -42,9 +42,10 @@ dev = [
 ]
 
 [project.urls]
-homepage = "https://github.com/shuaigroup/Renormalizer"
+homepage = "https://github.com/Relinquish0/renormalizer-cpp"
+upstream = "https://github.com/shuaigroup/Renormalizer"
 documentation = "https://shuaigroup.github.io/Renormalizer/"
 
 [build-system]
-requires = ["setuptools>=77.0.0", "wheel", "build"]
+requires = ["setuptools>=64,<76", "wheel"]
 build-backend = "setuptools.build_meta"

@@ -1,3 +1,13 @@
+# renormalizer-cpp development workspace
+
+This repository is the independent development workspace for an incremental
+C++ core migration. The Python package is still imported as `renormalizer`.
+No C++ acceleration has been implemented by the workspace setup.
+
+See [development setup](docs/development/SETUP.md) for the Curie environment,
+installation, isolation checks, branch provenance, and the next development task.
+The original Renormalizer documentation follows below.
+
 ![logo](./doc/source/logo.png)
 
 [![CircleCI](https://circleci.com/gh/shuaigroup/Renormalizer.svg?style=svg)](https://app.circleci.com/pipelines/github/shuaigroup/Renormalizer)

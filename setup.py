@@ -17,7 +17,7 @@ setuptools.setup(
     packages=setuptools.find_packages(),
     long_description=long_description,
     long_description_content_type="text/markdown",
-    url="https://github.com/shuaigroup/Renormalizer",
+    url="https://github.com/Relinquish0/renormalizer-cpp",
     python_requires='>=3.6',
     install_requires=req,
     license="Apache",
