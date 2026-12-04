@@ -27,6 +27,10 @@ adaptive/time-dependent evolution, disk-backed states and a complete native
 TTNS sweep are outside this engine's current boundary. Use the Python API for
 those paths. Unsupported explicit native requests raise errors.
 
+The [matched 5x5 TTNS benchmark](LATTICE5_NATIVE_COMPARISON.md) exercises native
+GraphOperator contractions with the original Python TTNS sweep, SVD and Lanczos
+policy. It does not measure a complete native TTNS sweep.
+
 ## Build
 
 The regular package/install path is unchanged. Build this optional extension on
