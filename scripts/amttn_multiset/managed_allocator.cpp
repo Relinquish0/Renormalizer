@@ -21,3 +21,15 @@ extern "C" cudaError_t cudaMalloc(void **pointer,size_t bytes) {
 extern "C" unsigned long long amttn_managed_allocations(){return allocations.load();}
 extern "C" unsigned long long amttn_managed_bytes_requested(){return bytes_requested.load();}
 extern "C" unsigned long long amttn_managed_failures(){return failures.load();}
+
+// CUDA 12 device-only async pools cannot oversubscribe through cudaMallocManaged.
+// Let clients use their existing synchronous allocator fallback in this opt-in
+// experiment. Do not pretend that an async pool pointer is managed memory or
+// pass managed allocations to cudaFreeAsync.
+extern "C" cudaError_t cudaMemPoolCreate(cudaMemPool_t *pool,const cudaMemPoolProps *props) {
+    const char *mode=std::getenv("AMTTN_MANAGED_ALLOC");
+    if(mode && mode[0]=='1')return cudaErrorNotSupported;
+    using Native=cudaError_t(*)(cudaMemPool_t*,const cudaMemPoolProps*);
+    static auto native=reinterpret_cast<Native>(dlsym(RTLD_NEXT,"cudaMemPoolCreate"));
+    return native?native(pool,props):cudaErrorNotSupported;
+}

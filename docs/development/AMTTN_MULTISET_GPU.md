@@ -95,6 +95,17 @@ CPU 与论文 Xeon 6338 不同，原文 8.5 / 39.9 小时只作背景。
 后续 V100 32GB 结果单独标记硬件与分配策略；χ=128 的态、备份与工作区超过物理显存时，
 使用可选 managed-memory 测试保持完整模型与算法，记录虚拟分配 / 分页影响，不混算成 A100 驻留结果。
 该分配策略只在实验进程显式启用，不更改库默认分配。
+CUDA 12 的 device-only 异步池不转换成 managed pointer；在该实验进程中让
+`cudaMemPoolCreate` 返回不支持，pyTTN 随即使用其已有同步分配回退。
+`managed_probe.py` 独立检查 CuPy / C++ 的 pointer type=3，以及 pyTTN 的分配计数增加。
+managed allocation 使用 cudaFree 释放，不把它交给 cudaFreeAsync。
+
+V100 构建作业 523745、回归 / 三方小模型作业 523746 已完成：
+Tesla V100-PCIE-32GB / AMD EPYC 74F3 / driver 580.105.08；32 项检查在 7.37 s 通过。
+小模型相对 Python 的占据数最大差异为 C++ 4.5363e-14、pyTTN 7.9785e-13，
+三方相对独立稠密 expm 的误差约 4.9e-10，全态核验通过。
+managed-memory 分配预检 523754、相同 32 项与三方小模型复核 523755 也通过。
+这些小模型数据只用于数学 / 分配核验，不能代替 χ=80/128 的完整模型性能数据。
 
 ## 文件
 

@@ -1,4 +1,5 @@
 """Verify the opt-in allocation policy before attempting an oversized case."""
+import renormalizer
 import ctypes,json,os
 from pathlib import Path
 import numpy as np
@@ -19,12 +20,17 @@ props=cp.cuda.runtime.getDeviceProperties(0)
 assert props['managedMemory'] and props['concurrentManagedAccess']
 pool=cp.cuda.MemoryPool(cp.cuda.malloc_managed);cp.cuda.set_allocator(pool.malloc)
 array=cp.ones(32,dtype=cp.complex128)
-cupy_attributes=cp.cuda.runtime.pointerGetAttributes(array.data.ptr)
+def attributes(pointer):
+    value=cp.cuda.runtime.pointerGetAttributes(pointer)
+    if isinstance(value,dict):return value
+    return {key:int(getattr(value,key)) for key in ['device','devicePointer','hostPointer','type','memoryType','isManaged']
+            if hasattr(value,key)}
+cupy_attributes=attributes(array.data.ptr)
 engine=require();context=engine.Context(0)
 before=counters()
 tensor=engine.Tensor.from_numpy(np.ones(32,dtype=np.complex128),context)
 context.synchronize()
-core_attributes=cp.cuda.runtime.pointerGetAttributes(tensor.__cuda_array_interface__['data'][0])
+core_attributes=attributes(tensor.__cuda_array_interface__['data'][0])
 after_core=counters();assert after_core['allocations']>before['allocations']
 for attributes in [cupy_attributes,core_attributes]:
     assert attributes.get('type',attributes.get('memoryType'))==3 or attributes.get('isManaged')==1,attributes
