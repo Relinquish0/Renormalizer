@@ -15,7 +15,8 @@ from .engine import require
 
 def available():
     try:
-        return hasattr(require(), "TtnsEngine")
+        core = require()
+        return hasattr(core, "TtnsEngine") and hasattr(core.Context, "set_cache_limit")
     except RuntimeError:
         return False
 
@@ -224,6 +225,18 @@ class _Compiler:
                 self.environment(node, axis)
         self.forward(0)
         self.backward(0)
+        # Pure derived-environment stores can be overwritten before any read.
+        # Eliminate only such dead work. Every SVD and local propagation is an
+        # observable algorithm stage and is retained in its original order.
+        self.planned_count = len(self.code)
+        live = set(range(self.n))
+        kept = []
+        for instruction in reversed(self.code):
+            if instruction['kind'] in ('svd', 'evolve') or live.intersection(instruction['outputs']):
+                kept.append(instruction)
+                live.difference_update(instruction['outputs'])
+                live.update(instruction['inputs'])
+        self.code = list(reversed(kept))
         return self.code
 
 
@@ -235,7 +248,7 @@ class NativeTtns:
     existing TTNS.evolve remains the Python fallback and is never patched here.
     """
     @classmethod
-    def from_python(cls, state, operator, device=0, *, policy):
+    def from_python(cls, state, operator, device=0, *, policy, cache_bytes=4*1024**3):
         from renormalizer.tn import TTNS, TTNO
         from renormalizer.utils import EvolveMethod
         if type(state) is not TTNS or type(operator) is not TTNO:
@@ -258,36 +271,49 @@ class NativeTtns:
             raise ValueError("TTNS / TTNO topology differs")
         state.check_canonical()
         core = require()
-        if not hasattr(core, 'TtnsEngine'):
+        if not hasattr(core, 'TtnsEngine') or not hasattr(core.Context, 'set_cache_limit'):
             raise RuntimeError("Rebuild the native engine with TTNS support")
         out = cls()
         out._lock = threading.RLock()
         out.context = core.Context(device)
-        out.template = state.metacopy()
-        for source, target in zip(state.node_list, out.template.node_list):
-            target.qn = source.qn.copy()
+        if cache_bytes < 0:
+            raise ValueError("cache_bytes must be nonnegative")
+        out.context.set_cache_limit(int(cache_bytes) if device >= 0 else min(int(cache_bytes), 512*1024**2))
+        out._template = state.metacopy()
+        out._qns = [node.qn.copy() for node in state.node_list]
         compiler = _Compiler(state, operator)
         program = compiler.compile()
+        out.svd_count = sum(op['kind'] == 'svd' for op in program)
+        out.reference_svd_tensor_bytes = sum(
+            16*(m*n+m*min(m, n)+min(m, n)*n)
+            for m, n in [compiler.shapes[op['inputs'][0]] for op in program if op['kind'] == 'svd'])
         initial = [core.Tensor.from_numpy(np.asarray(node.tensor, dtype=np.complex128), out.context)
                    for node in state.node_list+operator.node_list]
         initial.append(core.Tensor.from_numpy(np.ones((1, 1, 1), dtype=np.complex128), out.context))
         out.state = core.TtnsEngine(initial, len(state.node_list), len(compiler.shapes), compiler.persistent, program)
         out.instruction_count = len(program)
+        out.planned_instruction_count = compiler.planned_count
         out.plan_cache_info = _plan.cache_info()._asdict()
         return out
 
     def step(self, dt):
-        if np.iscomplexobj(dt) or not np.isfinite(dt):
-            raise NotImplementedError("native TTNS currently requires a finite real timestep")
+        if np.iscomplexobj(dt):
+            raise NotImplementedError("native TTNS currently requires a real timestep")
+        if not np.isfinite(dt) or dt == 0:
+            raise ValueError("native TTNS needs a finite nonzero timestep")
         with self._lock:
             self.state.step(float(dt))
 
     def to_python(self):
         with self._lock:
-            state = self.template.metacopy()
-            for original, node, tensor in zip(self.template.node_list, state.node_list, self.state.export_sites()):
+            state = self._template.metacopy()
+            for qn, node, tensor in zip(self._qns, state.node_list, self.state.export_sites()):
                 node.tensor = tensor.to_numpy()
-                node.qn = original.qn.copy()
+                node.qn = qn.copy()
+            if self.state.steps:
+                from scipy import stats
+                count = 2*(2*len(state.node_list)-1)
+                state.evolve_config.stat = stats.describe(self.trace[-count:, 2])
             return state
 
     @property

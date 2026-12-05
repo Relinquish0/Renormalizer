@@ -19,7 +19,7 @@ struct TtnsEngine {
     std::vector<TtnsInstruction> program;
     std::vector<int> last_use;
     std::vector<std::array<int, 4>> trace;
-    size_t nsites, persistent;
+    size_t nsites, persistent, immutable_end;
     int steps = 0;
     TtnsEngine(std::vector<Tensor>, size_t nsites, size_t nregisters, size_t persistent,
                std::vector<TtnsInstruction>);

@@ -95,6 +95,7 @@ PYBIND11_MODULE(_engine, m) {
     py::class_<Context, std::shared_ptr<Context>>(m, "Context")
         .def(py::init<int>(), py::arg("device") = -1)
         .def_readonly("device", &Context::device)
+        .def("set_cache_limit", &Context::set_cache_limit, py::call_guard<py::gil_scoped_release>())
         .def("set_reference_flags",
              [](Context &c, unsigned flags) {
                  std::lock_guard<std::recursive_mutex> lock(c.mutex);
@@ -114,6 +115,9 @@ PYBIND11_MODULE(_engine, m) {
             d["h2d_bytes"] = c.h2d_bytes;
             d["d2h_bytes"] = c.d2h_bytes;
             d["peer_bytes"] = c.peer_bytes;
+            d["cache_limit_bytes"] = c.cache_limit_bytes;
+            d["system_allocations"] = c.system_allocations;
+            d["system_frees"] = c.system_frees;
             return d;
         });
     py::class_<Tensor>(m, "Tensor")

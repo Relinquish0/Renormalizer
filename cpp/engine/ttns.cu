@@ -187,7 +187,7 @@ struct TtnsLocalOperator : Operator {
 
 TtnsEngine::TtnsEngine(std::vector<Tensor> initial, size_t nodes, size_t count, size_t keep,
                        std::vector<TtnsInstruction> instructions)
-    : registers(count), program(std::move(instructions)), last_use(count,-1), nsites(nodes), persistent(keep) {
+    : registers(count), program(std::move(instructions)), last_use(count,-1), nsites(nodes), persistent(keep), immutable_end(initial.size()) {
     if(!nodes || initial.size()<nodes || initial.size()>keep || keep>count)
         throw std::invalid_argument("invalid TTNS registers");
     context=initial[0].context();
@@ -208,12 +208,17 @@ TtnsEngine::TtnsEngine(std::vector<Tensor> initial, size_t nodes, size_t count, 
         }
         for(auto id:op.outputs) if(id<0 || size_t(id)>=count)
             throw std::invalid_argument("TTNS output register");
+        for(auto id:op.outputs) if(size_t(id)>=nsites && size_t(id)<immutable_end)
+            throw std::invalid_argument("TTNS program cannot overwrite an operator or root environment");
     }
 }
 void TtnsEngine::step(double dt) {
     std::lock_guard<std::recursive_mutex> lock(context->mutex);
     if(!std::isfinite(dt) || dt==0) throw std::invalid_argument("invalid TTNS timestep");
-    auto backup=registers;
+    // Environments are derived and rebuilt at the start of every step. Only
+    // wavefunction sites need a transactional backup; no tensor is modified
+    // in-place by the program. Do not retain a second full set of environments.
+    std::vector<Tensor> backup(registers.begin(),registers.begin()+nsites);
     const size_t trace_start=trace.size();
     try {
         for(size_t pc=0;pc<program.size();++pc) {
@@ -240,11 +245,17 @@ void TtnsEngine::step(double dt) {
                 trace.push_back({op.node,int(inputs.back().size()),result.iterations,op.sign});
             }
             if(op.kind!="svd") registers[op.outputs[0]]=value;
-            for(auto id:op.inputs) if(size_t(id)>=persistent && last_use[id]==int(pc)) registers[id]=Tensor();
+            for(auto id:op.inputs) if(size_t(id)>=immutable_end && last_use[id]==int(pc)) registers[id]=Tensor();
         }
         context->synchronize();
+        for(size_t i=immutable_end;i<registers.size();++i) registers[i]=Tensor();
         ++steps;
-    } catch(...) { registers=std::move(backup); trace.resize(trace_start); throw; }
+    } catch(...) {
+        for(size_t i=0;i<nsites;++i) registers[i]=backup[i];
+        for(size_t i=immutable_end;i<registers.size();++i) registers[i]=Tensor();
+        trace.resize(trace_start);
+        throw;
+    }
 }
 std::vector<Tensor> TtnsEngine::export_sites() const {
     std::lock_guard<std::recursive_mutex> lock(context->mutex);

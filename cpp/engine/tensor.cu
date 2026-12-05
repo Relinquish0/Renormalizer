@@ -106,6 +106,7 @@ void *Context::allocate(size_t bytes, size_t &capacity) {
             if (!p)
                 throw std::bad_alloc();
         }
+        ++system_allocations;
     }
     live_bytes += capacity;
     peak_bytes = std::max(peak_bytes, live_bytes);
@@ -114,7 +115,7 @@ void *Context::allocate(size_t bytes, size_t &capacity) {
 void Context::release(void *p, size_t bytes) noexcept {
     std::lock_guard<std::recursive_mutex> lock(mutex);
     live_bytes -= bytes;
-    if (cached_bytes + bytes <= size_t(512) * 1024 * 1024) {
+    if (bytes <= cache_limit_bytes && cached_bytes <= cache_limit_bytes-bytes) {
         pool.emplace(bytes, p);
         cached_bytes += bytes;
     } else if (device >= 0) {
@@ -122,10 +123,26 @@ void Context::release(void *p, size_t bytes) noexcept {
         cudaGetDevice(&previous);
         cudaSetDevice(device);
         cudaFree(p);
+        ++system_frees;
         if (previous >= 0)
             cudaSetDevice(previous);
-    } else
+    } else {
         std::free(p);
+        ++system_frees;
+    }
+}
+void Context::set_cache_limit(size_t bytes) {
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    DeviceGuard guard(device);
+    cache_limit_bytes=bytes;
+    while(cached_bytes>cache_limit_bytes && !pool.empty()) {
+        auto it=std::prev(pool.end());
+        if(device>=0) check(cudaFree(it->second), "trim cache");
+        else std::free(it->second);
+        cached_bytes-=it->first;
+        ++system_frees;
+        pool.erase(it);
+    }
 }
 void Context::synchronize() const {
     if (device >= 0) {

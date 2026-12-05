@@ -44,6 +44,24 @@ def test_matched_lanczos_dense(device):
 
 
 @pytest.mark.parametrize('device', [-1, 0])
+def test_bounded_cache_trim_preserves_live_tensor(device):
+    import gc
+    core = require()
+    context = core.Context(device)
+    context.set_cache_limit(1024*1024)
+    live = core.Tensor.from_numpy(np.eye(8, dtype=complex), context)
+    work = live.clone()
+    context.synchronize()
+    del work
+    gc.collect()
+    assert context.stats['cached_bytes'] > 0
+    context.set_cache_limit(0)
+    assert context.stats['cached_bytes'] == 0
+    np.testing.assert_array_equal(live.to_numpy(), np.eye(8))
+    assert context.stats['system_allocations'] >= 2
+
+
+@pytest.mark.parametrize('device', [-1, 0])
 def test_complete_two_leaf_sweep_exact(device):
     from renormalizer import BasisSHO, Op
     from renormalizer.tn import BasisTree, TTNS, TTNO
@@ -65,7 +83,7 @@ def test_complete_two_leaf_sweep_exact(device):
                                rtol=1e-9, atol=1e-10)
     np.testing.assert_array_equal(state.todense(order=bases).reshape(-1), before)
     assert len(native.trace) == 2*(2*len(state.node_list)-1)
-    # Invalid step restores the exported state and trace.
+    # Invalid timesteps leave the exported state unchanged.
     prior = result.todense(order=bases)
     with pytest.raises(ValueError):
         native.step(float('nan'))

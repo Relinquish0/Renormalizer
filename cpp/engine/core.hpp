@@ -43,11 +43,13 @@ struct Context {
     std::multimap<size_t, void *> pool;
     size_t cached_bytes = 0, live_bytes = 0, peak_bytes = 0, h2d_bytes = 0, d2h_bytes = 0,
            peer_bytes = 0;
+    size_t cache_limit_bytes = size_t(512)*1024*1024, system_allocations = 0, system_frees = 0;
     explicit Context(int device = -1);
     ~Context();
     void *allocate(size_t bytes, size_t &capacity);
     void release(void *, size_t) noexcept;
     void synchronize() const;
+    void set_cache_limit(size_t);
 };
 struct Storage {
     std::shared_ptr<Context> context;
