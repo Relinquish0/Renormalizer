@@ -11,7 +11,9 @@ FMO validation uses all 250 native steps with zero Python startup, through
 the optional pinned reference-arithmetic mode; see [the full-native results](FMO_SINGLESET_NATIVE.md).
 Python remains the default path.
 The [matched 5x5 TTNS comparison](LATTICE5_NATIVE_COMPARISON.md) records the
-current local-contraction boundary separately from the complete native MPS sweep.
+earlier local-contraction boundary separately from the complete native MPS sweep.
+The subsequent [complete singleset TTNS sweep](NATIVE_TTNS_SWEEP.md) now executes
+the matched fixed-SVD/Lanczos policy in C++, with Python fallback retained.
 
 ## Source provenance
 

@@ -1,5 +1,8 @@
 # 5×5 Holstein：同流程的 C++ 局部收缩对照
 
+本页记录 2026-12-04 的历史局部接口试验。2026-12-05 的完整 C++ TTNS sweep 与三档收益见
+[后续完整 sweep 报告](NATIVE_TTNS_SWEEP.md)。下文旧结果不代表新完整执行器。
+
 本轮对照对应原工作目录 `audit-results/lattice5-rank20/figure-20261204-1330/rank20-bars.png`。
 原图包含 singleset / multiset、chi=64/256/512 的 CPU / GPU 数据。
 按此前 singleset 范围，本轮选择三个 GPU 档位和 chi=64 单核 CPU。

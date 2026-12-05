@@ -12,22 +12,26 @@ CUDA for the normal Python installation.
 | BlockSparseTensor | Charge-labelled persistent blocks backed by the same Tensor storage; block contraction and device transfer | Initial charge metadata |
 | Local propagation | LocalOperator, compiled pairwise GraphOperator, Hermitian Lanczos exponential | Model construction and one-time local graph preparation |
 | Complete sweep | Fixed-step, single-site MPS/MpDm TDVP-PS; both sweep directions, environments, QR/RQ, reverse propagation, normalization | Initial import and optional snapshot/observables after each complete step |
+| Complete TTNS sweep | Explicit matched fixed-SVD singleset mode; native environments, both half-sweeps, SVD and Lanczos; zero QN and fixed ranks | Model/shape-plan import and independent observation snapshots |
 | Multiset | Common BlockVector/CoupledOperator, heterogeneous block sizes, per-set CPU/GPU placement, native coupled Krylov | Existing Multiset MPS/tree traversal, QR and property APIs |
 
 The complete MPS sweep has no Python matvec or per-site callbacks. Its dense
 work arrays and persistent QN blocks use the same ownership model. Local
 contractions currently materialize dense work arrays from blocks; this is not
-an entirely block-sparse sweep. QR/RQ uses CPU LAPACK with explicit transfers;
+an entirely block-sparse sweep. MPS QR/RQ uses CPU LAPACK with explicit transfers;
 the small tridiagonal eigensolve also runs on CPU. The earlier CuPy GPU-QN
 experiment remains separately available; it is not silently substituted here.
 
 Storage and contraction support float32/64 and complex64/128. Native Krylov,
 QR and MPS propagation currently compute in complex128. Two-site PS2,
-adaptive/time-dependent evolution, disk-backed states and a complete native
-TTNS sweep are outside this engine's current boundary. Use the Python API for
+adaptive/time-dependent evolution and disk-backed states are outside this
+engine's current boundary. Use the Python API for
 those paths. Unsupported explicit native requests raise errors.
 
-The [matched 5x5 TTNS benchmark](LATTICE5_NATIVE_COMPARISON.md) exercises native
+The [complete native TTNS sweep](NATIVE_TTNS_SWEEP.md) preserves the matched
+fixed-SVD/Lanczos policy on GPU and CPU. Nonzero-QN TTNS and the normal QR policy
+retain the original Python route. The
+[earlier 5x5 TTNS benchmark](LATTICE5_NATIVE_COMPARISON.md) exercises native
 GraphOperator contractions with the original Python TTNS sweep, SVD and Lanczos
 policy. It does not measure a complete native TTNS sweep.
 
