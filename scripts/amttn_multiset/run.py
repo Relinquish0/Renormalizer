@@ -95,6 +95,7 @@ try:
         file=Path(pyttn.ttnpp.__file__).resolve();assert file.parent==args.root/'src/pyttn'
         report['pyttn_binary_sha256']=model.digest(file)
         state,operator,sweep=model.build_pyttn(folder,spec,backend='cuda' if args.device=='gpu' else 'blas')
+        if args.device=='gpu':report['pyttn_grouped_gemm_limits']=pyttn.ttnpp.cuda.get_grouped_gemm_limits()
         def advance(dt):sweep.dt=dt;sweep.step(state,operator)
         def populations():return np.real(state.set_weights())
     else:

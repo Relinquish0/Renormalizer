@@ -128,6 +128,11 @@ def build_pyttn(folder,spec,backend='cuda'):
     if backend=='cuda':
         from pyttn.ttnpp.cuda.linalg import backend as cuda_backend
         cuda_backend.initialise(0,1)
+        import cupy as cp
+        if int(cp.cuda.Device(0).compute_capability)<80:
+            # The upstream FP64 grouped tile kernel deliberately traps below
+            # sm80. Use its public, full-precision cuBLAS routing on Volta.
+            p.ttnpp.cuda.set_grouped_gemm_limits(max_work=0)
     from paper_holstein import hamiltonian
     args=config(spec['chi'],spec['N'],spec['D']);sysinf,H=hamiltonian(args)
     tree=p.ntreeBuilder.mps_tree(sysinf.mode_dimensions(),args.chi,lhd=min(args.chi,args.nbose))

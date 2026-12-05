@@ -107,6 +107,18 @@ Tesla V100-PCIE-32GB / AMD EPYC 74F3 / driver 580.105.08；32 项检查在 7.37 
 managed-memory 分配预检 523754、相同 32 项与三方小模型复核 523755 也通过。
 这些小模型数据只用于数学 / 分配核验，不能代替 χ=80/128 的完整模型性能数据。
 
+V100 完整模型初测 523749 的 C++ 两步完成，但 pyTTN 在首次环境更新触发 719；
+此运行不作为有效三方数据。compute-sanitizer 523756 配合 launch blocking 将问题定位到
+`ptr_batch_table::grouped`。固定源码的 `gemm_ptr_batch.cuh` 中，FP64 grouped DMMA / cp.async
+在 `__CUDA_ARCH__ < 800` 明确调用 `__trap()`，V100 为 sm70。
+通过 pyTTN 公开的 `ttnpp.cuda.set_grouped_gemm_limits(max_work=0)` 将矩阵乘路由到
+全精度 cuBLAS；该 API 文档明确 0 把全部 product 交给 cuBLAS，无需更改 pyTTN 数值源码。
+`build_pyttn` 只对 compute capability < 80 设置该兼容选项，A100 保持原设置。
+每份 pyTTN GPU 报告保存 `pyttn_grouped_gemm_limits`；V100 核验要求 max_work=0。
+小模型回归 / 三方重检 523757 通过；完整模型的独立 memcheck 523758 单独记录。
+旧 χ=128 作业 523750 在两个启动子步后由本任务取消以统一驱动版本，未完成物理步或三方核验。
+使用兼容设置的完整模型短测为 523759（χ=80）、523760（χ=128，managed）。
+
 ## 文件
 
 源码 / 驱动：`scripts/amttn_multiset/`。

@@ -15,6 +15,8 @@ if xp is None:raise RuntimeError('CuPy is required for GPU overlap checks')
 spec=json.loads((args.initial/'metadata.json').read_text());nodes=spec['nodes'];n=spec['N']
 records={m:json.loads(next(args.directory.glob(m+'-n*-chi*.json')).read_text()) for m in ['python','native','pyttn']}
 reference=records['python'];checks={}
+if 'V100' in records['pyttn']['gpu']:
+    assert records['pyttn']['pyttn_grouped_gemm_limits']['max_work']==0
 keys=['chi','N','D','g','J','dt','steps','node','gpu','gpu_bus','cpu','affinity','policy','krylov_cap',
       'krylov_rtol','krylov_atol','initial_metadata_sha256','driver_sha256','model_sha256','policy_sha256',
       'helper_sha256','sweep_sha256','solves','freeze_saturated_nodes','allocation_policy',
