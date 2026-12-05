@@ -25,6 +25,9 @@ for mode,value in records.items():
     comparisons[mode]=dict(passed=passed,population_max_abs=float(np.max(np.abs(a-b))))
     if mode in ['native','baseline']:
         assert value['python_numeric_guard'] and value['executed_native_steps']==value['steps']
+        assert value['binary_sha256']=='75f3d42778881fa096bff0baad52c0fc505d36567beb4186385791ca6e19c125'
+        assert len(value['explicit_native_transfers'])==value['steps']
+        assert all(t['h2d_bytes']==0 and t['d2h_bytes']==784 for t in value['explicit_native_transfers'])
         assert len(value['snapshot_seconds'])==1  # Final verification, outside timing.
         assert len(value['observation_transfers'])==value['steps']+1
         assert all(t==dict(h2d_bytes=0,d2h_bytes=10000) for t in value['observation_transfers'])

@@ -14,6 +14,9 @@ The [matched 5x5 TTNS comparison](LATTICE5_NATIVE_COMPARISON.md) records the
 earlier local-contraction boundary separately from the complete native MPS sweep.
 The subsequent [complete singleset TTNS sweep](NATIVE_TTNS_SWEEP.md) now executes
 the matched fixed-SVD/Lanczos policy in C++, with Python fallback retained.
+The latest [workspace/layout report](TTNS_WORKSPACE_LAYOUT.md) records singleset
+GPU optimizations and matched comparisons with the latest public GitHub mainline
+and pyTTN, on `codex/ttns-workspace-layout`.
 
 ## Source provenance
 

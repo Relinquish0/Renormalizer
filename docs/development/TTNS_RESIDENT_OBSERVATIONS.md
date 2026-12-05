@@ -1,5 +1,8 @@
 # 驻留 TTNS 占据数观测与三方端到端测量
 
+后续演化工作区与布局优化、最新 GitHub 主线加入后的四方重测见 [工作区与布局报告](TTNS_WORKSPACE_LAYOUT.md)。
+本页保留只优化观测边界时的历史结果。
+
 2026-12-05。本轮只优化观测边界，原 singleset 固定秩 SVD、Lanczos、TDVP sweep、模型和初态不变。
 新增 `NativeTtns.populations(node, physical_axis=0)`，保留完整独立快照 `to_python()` 和原 Python 路径。
 

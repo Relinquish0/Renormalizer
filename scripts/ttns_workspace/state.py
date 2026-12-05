@@ -10,7 +10,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('directory', type=Path)
 parser.add_argument('--initial-dir', required=True, type=Path)
 parser.add_argument('--candidate', choices=['native', 'pyttn', 'upstream', 'baseline'], default='native')
-parser.add_argument('--reference', default='python', choices=['python','baseline'])
+parser.add_argument('--reference', default='python', choices=['python','baseline','pyttn'])
 args = parser.parse_args()
 assert cp.cuda.runtime.getDeviceCount() == 1
 file = next(args.directory.glob(args.candidate+'-gpu-chi*.json'))
