@@ -1,5 +1,8 @@
 # Singleset 5×5 lattice：Python、完整 C++ Core、pyTTN
 
+后续针对 C++ 观测和快照开销的优化及重测见 [驻留观测报告](TTNS_RESIDENT_OBSERVATIONS.md)。
+本页保留使用 Python 快照观测的历史实测。
+
 2026-12-05，在 `weitang-gpu02` 重新实测三种实现。
 本轮不拼接历史不同分配中的绝对耗时：每档、每个计时协议都在一次 Slurm 分配内，
 依次运行原 Python、新完整 C++ Core、pyTTN，共享同一张 V100 PCIe 32GB 和相同的 EPYC 74F3 单核 affinity。

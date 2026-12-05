@@ -1,5 +1,8 @@
 # 完整 singleset TTNS 原生 sweep
 
+后续的 [GPU 驻留占据数观测](TTNS_RESIDENT_OBSERVATIONS.md) 可直接从原生状态取得物理基底占据数，
+避免每步完整 Python 快照。本页性能值是该观测优化之前的历史配对数据。
+
 同硬件加入 pyTTN 的后续三方实测见 [Python / C++ Core / pyTTN 对比](TTNS_THREEWAY.md)。
 
 2026-12-05，在 `core/native-ttns-sweep` 中实现。此功能是独立、显式选择的

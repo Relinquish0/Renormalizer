@@ -44,4 +44,3 @@ summary = dict(chi=reference['chi'], steps=reference['steps'],
 print(json.dumps(summary, indent=2))
 if not summary['numerical_passed']:
     raise SystemExit(1)
-
