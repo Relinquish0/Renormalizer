@@ -28,6 +28,7 @@ def digest(path):
     return h.hexdigest()
 
 def freeze(root,chi,n=N,d=D):
+    import paper_holstein
     from paper_holstein import hamiltonian,initial_state
     args=config(chi,n,d)
     sysinf,H=hamiltonian(args)
@@ -72,6 +73,8 @@ def freeze(root,chi,n=N,d=D):
     vacuum=env[0].ravel()
     np.testing.assert_allclose(vacuum,np.eye(n)[n//2],atol=1e-11)
     report=dict(N=n,D=d,g=G,J=J,chi=chi,dt=DT,steps=STEPS,nodes=nodes,
+                author_source_commit='72dc190cf82184d0cde2f8928c866d495e606465',
+                author_example_sha256=digest(paper_holstein.__file__),
                 topology='ntreeBuilder.mps_tree(dims, chi, lhd=min(chi,D))',
                 initialisation='order-4 Krylov initial SPFs, pad_to fixed capacity; physical vacuum unchanged',
                 population=np.asarray(populations).tolist(),vacuum_overlap_real=vacuum.real.tolist(),

@@ -72,6 +72,13 @@ import importlib.metadata
 report['versions']={name:importlib.metadata.version(name) for name in ['numpy','scipy','opt_einsum']}
 report['versions']['cupy']=cp.__version__ if cp is not None else None
 report['allocation_policy']='managed fallback' if os.environ.get('AMTTN_MANAGED_ALLOC')=='1' else 'resident'
+if args.device=='gpu':
+    properties=cp.cuda.runtime.getDeviceProperties(0)
+    report['cuda_runtime']=cp.cuda.runtime.runtimeGetVersion()
+    report['cuda_driver']=cp.cuda.runtime.driverGetVersion()
+    report['gpu_memory_bytes']=int(properties['totalGlobalMem'])
+    report['managed_memory_support']=bool(properties['managedMemory'])
+    report['concurrent_managed_access']=bool(properties['concurrentManagedAccess'])
 def save():
     if managed_api is not None:
         report['managed_interposer']={key:int(getattr(managed_api,'amttn_managed_'+key)())
