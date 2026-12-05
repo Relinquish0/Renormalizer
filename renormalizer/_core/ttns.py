@@ -281,6 +281,11 @@ class NativeTtns:
         out.context.set_cache_limit(int(cache_bytes) if device >= 0 else min(int(cache_bytes), 512*1024**2))
         out._template = state.metacopy()
         out._qns = [node.qn.copy() for node in state.node_list]
+        out._site_shapes = [tuple(node.shape) for node in state.node_list]
+        out._parents = parents(state)
+        out._children = [[state.node_idx[c] for c in node.children] for node in state.node_list]
+        out._observation_plans = {}
+        out._coeff = state.coeff
         compiler = _Compiler(state, operator)
         program = compiler.compile()
         out.svd_count = sum(op['kind'] == 'svd' for op in program)
@@ -320,3 +325,45 @@ class NativeTtns:
     def trace(self):
         with self._lock:
             return np.asarray(self.state.trace, dtype=np.int32).reshape(-1, 4)
+
+    def populations(self, node, physical_axis=0):
+        """Physical-basis populations from the resident root-canonical state.
+
+        Contract the reduced density along the root-to-target path. Off-path
+        isometries cancel exactly in the canonical representation maintained by
+        the sweep. Only the small physical density matrix crosses to the CPU;
+        no normalization, clipping or state mutation is performed.
+        """
+        with self._lock:
+            if not hasattr(self.state, 'observe'):
+                raise RuntimeError('Rebuild the native engine with resident observations')
+            if not 0 <= node < len(self._site_shapes):
+                raise IndexError('TTNS node index')
+            nphysical = len(self._site_shapes[node])-len(self._children[node])-1
+            if not 0 <= physical_axis < nphysical:
+                raise IndexError('physical axis index')
+            key = node, physical_axis
+            if key not in self._observation_plans:
+                compiler = _Compiler.__new__(_Compiler)
+                compiler.shapes = list(self._site_shapes)+[(1,1)]
+                compiler.code = []
+                path = [node]
+                while self._parents[path[-1]] >= 0:
+                    path.append(self._parents[path[-1]])
+                path.reverse()
+                env = len(self._site_shapes)
+                for position, inode in enumerate(path):
+                    rank = len(self._site_shapes[inode])
+                    axis = (len(self._children[inode])+physical_axis if inode == node else
+                            self._children[inode].index(path[position+1]))
+                    ket = list(range(rank))
+                    bra = list(ket)
+                    bra[-1] = rank
+                    bra[axis] = rank+1
+                    env = compiler.contraction([inode, compiler.conjugate(inode), env],
+                                               [ket, bra, [ket[-1], bra[-1]]],
+                                               [ket[axis], bra[axis]])
+                self._observation_plans[key] = (len(compiler.shapes), compiler.code, env)
+            count, program, output = self._observation_plans[key]
+            density = self.state.observe(count, program, output).to_numpy()
+            return np.diag(density).real.copy()*abs(self._coeff)**2

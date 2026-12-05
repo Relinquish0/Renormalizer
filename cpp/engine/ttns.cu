@@ -263,4 +263,26 @@ std::vector<Tensor> TtnsEngine::export_sites() const {
     for(size_t i=0;i<nsites;++i) result.push_back(registers[i].clone());
     return result;
 }
+Tensor TtnsEngine::observe(size_t count, const std::vector<TtnsInstruction> &ops, size_t output) const {
+    std::lock_guard<std::recursive_mutex> lock(context->mutex);
+    if(count<=nsites || output>=count) throw std::invalid_argument("observation registers");
+    std::vector<Tensor> values(count);
+    for(size_t i=0;i<nsites;++i) values[i]=registers[i];
+    // Root parent bond is dimension one; use the immutable identity already on device.
+    values[nsites]=registers[2*nsites].reshape({1,1});
+    for(const auto &op:ops) {
+        if(op.outputs.size()!=1 || op.outputs[0]<int64_t(nsites+1) || size_t(op.outputs[0])>=count)
+            throw std::invalid_argument("observation output");
+        std::vector<Tensor> inputs;
+        for(auto id:op.inputs) {
+            if(id<0 || size_t(id)>=count || !values[id].storage) throw std::invalid_argument("observation input");
+            inputs.push_back(values[id]);
+        }
+        if(op.kind=="conjugate" && inputs.size()==1) values[op.outputs[0]]=inputs[0].conjugate();
+        else if(op.kind=="contract") values[op.outputs[0]]=execute_plan(inputs,op.plan);
+        else throw std::invalid_argument("invalid observation operation");
+    }
+    if(!values[output].storage) throw std::invalid_argument("missing observation result");
+    return values[output];
+}
 } // namespace reno

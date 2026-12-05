@@ -25,5 +25,6 @@ struct TtnsEngine {
                std::vector<TtnsInstruction>);
     void step(double dt);
     std::vector<Tensor> export_sites() const;
+    Tensor observe(size_t count, const std::vector<TtnsInstruction> &, size_t output) const;
 };
 } // namespace reno

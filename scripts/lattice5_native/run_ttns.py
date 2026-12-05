@@ -19,6 +19,7 @@ parser.add_argument('chi', type=int, choices=[64, 256, 512])
 parser.add_argument('--steps', type=int, default=20)
 parser.add_argument('--observe-every-step', action='store_true')
 parser.add_argument('--cache-gib', type=int, default=8)
+parser.add_argument('--resident-populations', action='store_true')
 parser.add_argument('--reference-dir', required=True, type=Path)
 parser.add_argument('--initial-dir', required=True, type=Path)
 parser.add_argument('--output', required=True, type=Path)
@@ -42,6 +43,7 @@ report = dict(mode=args.mode, chi=args.chi, device='gpu', steps=args.steps, dt=m
                        if s.startswith('model name')),
               cpu_affinity=sorted(os.sched_getaffinity(0)), gpu_bus=cp.cuda.Device(0).pci_bus_id,
               job=os.environ['SLURM_JOB_ID'], observe_every_step=args.observe_every_step,
+              resident_populations=args.resident_populations, observation_transfers=[],
               initial_sha256=hashlib.sha256(initial.read_bytes()).hexdigest(),
               model_sha256=hashlib.sha256((args.reference_dir/'benchmark_lattice5.py').read_bytes()).hexdigest(),
               driver_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
@@ -122,6 +124,18 @@ try:
             return current
 
         def population():
+            if args.resident_populations:
+                before = native.context.stats
+                # The shared singleset model has a single 25-level electronic
+                # leaf; locate it by its physical basis, not a hardcoded node ID.
+                from renormalizer import BasisMultiElectron
+                targets = [(i, j) for i, bn in enumerate(current.basis.node_list)
+                           for j, basis in enumerate(bn.basis_sets) if isinstance(basis, BasisMultiElectron)]
+                assert len(targets) == 1
+                values = native.populations(*targets[0])
+                after = native.context.stats
+                report['observation_transfers'].append({k:after[k]-before[k] for k in ['h2d_bytes','d2h_bytes']})
+                return values
             state = snapshot()
             return [complex(state.expectation(op)).real for op in observable_operators]
         getter = [snapshot]

@@ -283,6 +283,22 @@ PYBIND11_MODULE(_engine, m) {
             return std::make_unique<TtnsEngine>(std::move(initial),nodes,count,keep,std::move(program));
         }))
         .def("step", &TtnsEngine::step, py::call_guard<py::gil_scoped_release>())
+        .def("observe", [](const TtnsEngine &engine, size_t count, py::list definitions, size_t output) {
+            std::vector<TtnsInstruction> program;
+            for(auto item:definitions) {
+                auto d=py::cast<py::dict>(item); TtnsInstruction op;
+                op.kind=py::cast<std::string>(d["kind"]);
+                op.inputs=py::cast<Shape>(d["inputs"]); op.outputs=py::cast<Shape>(d["outputs"]);
+                if(d.contains("plan")) for(auto step:py::cast<py::list>(d["plan"])) {
+                    auto s=py::cast<py::tuple>(step);
+                    op.plan.push_back({py::cast<int>(s[0]),py::cast<int>(s[1]),py::cast<Shape>(s[2]),
+                                      py::cast<Shape>(s[3]),py::cast<Shape>(s[4])});
+                }
+                program.push_back(std::move(op));
+            }
+            py::gil_scoped_release release;
+            return engine.observe(count,program,output);
+        })
         .def("export_sites", &TtnsEngine::export_sites, py::call_guard<py::gil_scoped_release>())
         .def_readonly("steps", &TtnsEngine::steps)
         .def_property_readonly("trace", [](const TtnsEngine &e) { return e.trace; });

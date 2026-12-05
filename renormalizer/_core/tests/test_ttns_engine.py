@@ -79,6 +79,10 @@ def test_complete_two_leaf_sweep_exact(device):
     native = NativeTtns.from_python(state, op, device, policy='matched-svd-v1')
     native.step(.02)
     result = native.to_python()
+    for inode, bnode in enumerate(basis.node_list):
+        for axis, basis_set in enumerate(bnode.basis_sets):
+            expected = np.diag(result.calc_1dof_rdm(basis_set.dofs[0])[basis_set.dofs[0]]).real
+            np.testing.assert_allclose(native.populations(inode, axis), expected, atol=1e-11, rtol=1e-10)
     np.testing.assert_allclose(result.todense(order=bases).reshape(-1), expm(-.02j*h)@before,
                                rtol=1e-9, atol=1e-10)
     np.testing.assert_array_equal(state.todense(order=bases).reshape(-1), before)
