@@ -1,5 +1,7 @@
 # 完整 singleset TTNS 原生 sweep
 
+同硬件加入 pyTTN 的后续三方实测见 [Python / C++ Core / pyTTN 对比](TTNS_THREEWAY.md)。
+
 2026-12-05，在 `core/native-ttns-sweep` 中实现。此功能是独立、显式选择的
 `matched-svd-v1` 模式，保持原 5×5 lattice 基准的固定秩 SVD、Lanczos 和 TDVP 数学过程。
 普通 `TTNS.evolve` 的 Python 实现和默认行为保留。

@@ -53,4 +53,3 @@ result = dict(candidate=args.candidate, reference_norm_squared=aa.real, candidat
 print(json.dumps(result, indent=2))
 if not result['passed']:
     raise SystemExit(1)
-
