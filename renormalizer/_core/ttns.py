@@ -248,7 +248,8 @@ class NativeTtns:
     existing TTNS.evolve remains the Python fallback and is never patched here.
     """
     @classmethod
-    def from_python(cls, state, operator, device=0, *, policy, cache_bytes=4*1024**3):
+    def from_python(cls, state, operator, device=0, *, policy, cache_bytes=4*1024**3,
+                    reuse_workspace=True, strided_gemm=True):
         from renormalizer.tn import TTNS, TTNO
         from renormalizer.utils import EvolveMethod
         if type(state) is not TTNS or type(operator) is not TTNO:
@@ -276,6 +277,8 @@ class NativeTtns:
         out = cls()
         out._lock = threading.RLock()
         out.context = core.Context(device)
+        if hasattr(out.context, 'strided_gemm'):
+            out.context.strided_gemm = bool(strided_gemm)
         if cache_bytes < 0:
             raise ValueError("cache_bytes must be nonnegative")
         out.context.set_cache_limit(int(cache_bytes) if device >= 0 else min(int(cache_bytes), 512*1024**2))
@@ -296,6 +299,8 @@ class NativeTtns:
                    for node in state.node_list+operator.node_list]
         initial.append(core.Tensor.from_numpy(np.ones((1, 1, 1), dtype=np.complex128), out.context))
         out.state = core.TtnsEngine(initial, len(state.node_list), len(compiler.shapes), compiler.persistent, program)
+        if hasattr(out.state, 'reuse_workspace'):
+            out.state.reuse_workspace = bool(reuse_workspace)
         out.instruction_count = len(program)
         out.planned_instruction_count = compiler.planned_count
         out.plan_cache_info = _plan.cache_info()._asdict()

@@ -62,7 +62,8 @@ def test_bounded_cache_trim_preserves_live_tensor(device):
 
 
 @pytest.mark.parametrize('device', [-1, 0])
-def test_complete_two_leaf_sweep_exact(device):
+@pytest.mark.parametrize('optimized', [False, True])
+def test_complete_two_leaf_sweep_exact(device, optimized):
     from renormalizer import BasisSHO, Op
     from renormalizer.tn import BasisTree, TTNS, TTNO
     from renormalizer.utils import EvolveConfig, EvolveMethod
@@ -76,7 +77,8 @@ def test_complete_two_leaf_sweep_exact(device):
     n = np.diag([0., 1.])
     x = np.array([[0., 1.], [1., 0.]])
     h = np.kron(n, np.eye(2))+.7*np.kron(np.eye(2), n)+.1*np.kron(x, x)
-    native = NativeTtns.from_python(state, op, device, policy='matched-svd-v1')
+    native = NativeTtns.from_python(state, op, device, policy='matched-svd-v1',
+                                    reuse_workspace=optimized, strided_gemm=optimized)
     native.step(.02)
     result = native.to_python()
     for inode, bnode in enumerate(basis.node_list):
@@ -92,3 +94,43 @@ def test_complete_two_leaf_sweep_exact(device):
     with pytest.raises(ValueError):
         native.step(float('nan'))
     np.testing.assert_array_equal(native.to_python().todense(order=bases), prior)
+    # Reused scratch must not overwrite an earlier exported snapshot or the
+    # committed state when another local solve/step starts.
+    for _ in range(2):
+        native.step(.02)
+    np.testing.assert_array_equal(result.todense(order=bases), prior)
+    np.testing.assert_allclose(native.to_python().todense(order=bases).reshape(-1),
+                               expm(-.06j*h)@before, rtol=1e-9, atol=1e-10)
+
+
+@pytest.mark.parametrize('device', [-1, 0])
+@pytest.mark.parametrize('left_t,right_t', [(False, True), (True, False), (True, True)])
+def test_transposed_gemm_complex(device, left_t, right_t):
+    core = require()
+    context = core.Context(device)
+    context.strided_gemm = True
+    rng = np.random.RandomState(71)
+    a = rng.normal(size=(3, 5))+1j*rng.normal(size=(3, 5))
+    b = rng.normal(size=(5, 4))+1j*rng.normal(size=(5, 4))
+    x = core.Tensor.from_numpy(a.T.copy() if left_t else a, context)
+    y = core.Tensor.from_numpy(b.T.copy() if right_t else b, context)
+    if left_t: x = x.transpose([1, 0])
+    if right_t: y = y.transpose([1, 0])
+    value = core.contract(x, y, [1], [0])
+    np.testing.assert_allclose(value.to_numpy(), a@b, rtol=1e-12, atol=1e-12)
+    assert context.stats['transpose_gemms'] == 1
+    assert context.stats['pack_calls'] == 0
+
+
+@pytest.mark.parametrize('dtype', ['float32', 'float64', 'complex64', 'complex128'])
+def test_element_pack_preserves_bits(dtype):
+    core = require()
+    context = core.Context(0)
+    context.strided_gemm = True
+    raw = np.arange(2*3*5*7).reshape(2,3,5,7).astype(dtype)
+    if np.iscomplexobj(raw): raw += (raw[::-1]*.25j).astype(dtype)
+    source = core.Tensor.from_numpy(raw, context)
+    view = source.transpose([2,0,3,1])
+    np.testing.assert_array_equal(view.clone().to_numpy(), raw.transpose(2,0,3,1))
+    np.testing.assert_array_equal(source.to_numpy(), raw)
+    assert context.stats['pack_bytes'] == raw.nbytes

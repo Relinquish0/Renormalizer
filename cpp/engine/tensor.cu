@@ -224,6 +224,11 @@ __global__ static void pack_kernel(char *out, const char *in, size_t n, int byte
             out[i * bytes + b] = in[p * bytes + b];
     }
 }
+template<class T>
+__global__ static void pack_elements(T *out, const T *in, size_t n, Meta m) {
+    for(size_t i=blockIdx.x*blockDim.x+threadIdx.x; i<n; i+=size_t(blockDim.x)*gridDim.x)
+        out[i]=in[address(i,m)];
+}
 static int grid(size_t n) {
     return int(std::min(size_t(65535), (n + 255) / 256));
 }
@@ -245,9 +250,23 @@ Tensor Tensor::clone() const {
                 cudaMemcpyAsync(out.data(), data(), nbytes(), cudaMemcpyDeviceToDevice, c->stream),
                 "clone");
         else {
-            pack_kernel<<<grid(size()), 256, 0, c->stream>>>(
-                static_cast<char *>(out.data()), static_cast<const char *>(data()), size(),
-                int(itemsize(dtype)), meta(*this));
+            ++c->pack_calls;
+            c->pack_bytes += nbytes();
+            if(c->strided_gemm) {
+                // Tensor offsets are in elements and owned CUDA storage is
+                // aligned. Copy a complete element rather than 4/8/16 byte lanes.
+                auto layout=meta(*this);
+                if(dtype==DType::f32)
+                    pack_elements<<<grid(size()),256,0,c->stream>>>((float*)out.data(),(const float*)data(),size(),layout);
+                else if(dtype==DType::f64)
+                    pack_elements<<<grid(size()),256,0,c->stream>>>((double*)out.data(),(const double*)data(),size(),layout);
+                else if(dtype==DType::c64)
+                    pack_elements<<<grid(size()),256,0,c->stream>>>((cuComplex*)out.data(),(const cuComplex*)data(),size(),layout);
+                else
+                    pack_elements<<<grid(size()),256,0,c->stream>>>((cuDoubleComplex*)out.data(),(const cuDoubleComplex*)data(),size(),layout);
+            } else pack_kernel<<<grid(size()), 256, 0, c->stream>>>(
+                    static_cast<char *>(out.data()), static_cast<const char *>(data()), size(),
+                    int(itemsize(dtype)), meta(*this));
             check(cudaGetLastError(), "pack");
         }
     } else if (contiguous()) {
@@ -584,7 +603,16 @@ Tensor contract(const Tensor &a, const Tensor &b, Shape ax, Shape bx) {
     Tensor out(c, append(selected(a.shape, af), selected(b.shape, bf)), a.dtype, k == 0);
     if (!m || !n || !k)
         return out;
-    auto aa = a.transpose(append(af, ax)).packed(), bb = b.transpose(append(bx, bf)).packed();
+    // A grouped tensor can already be a contiguous transpose of the logical
+    // matrix. Pass that layout to BLAS instead of materializing a permutation.
+    // No contraction or summation axes are reordered by this choice.
+    auto av=a.transpose(append(af,ax)), bv=b.transpose(append(bx,bf));
+    bool at=c->strided_gemm && !av.contiguous() && a.transpose(append(ax,af)).contiguous();
+    bool bt=c->strided_gemm && !bv.contiguous() && b.transpose(append(bf,bx)).contiguous();
+    auto aa=at?a:av.packed(), bb=bt?b:bv.packed();
+    auto opa=at?CUBLAS_OP_T:CUBLAS_OP_N, opb=bt?CUBLAS_OP_T:CUBLAS_OP_N;
+    int lda=int(at?m:k), ldb=int(bt?k:n);
+    if(at || bt) ++c->transpose_gemms;
     float f1 = 1, f0 = 0;
     double d1 = 1, d0 = 0;
     cuComplex zf1 = make_cuComplex(1, 0), zf0 = make_cuComplex(0, 0);
@@ -593,43 +621,43 @@ Tensor contract(const Tensor &a, const Tensor &b, Shape ax, Shape bx) {
         DeviceGuard g(c->device);
         switch (a.dtype) {
         case DType::f32:
-            check(cublasSgemm(c->blas, CUBLAS_OP_N, CUBLAS_OP_N, n, m, k, &f1, (float *)bb.data(),
-                              n, (float *)aa.data(), k, &f0, (float *)out.data(), n),
+            check(cublasSgemm(c->blas, opb, opa, n, m, k, &f1, (float *)bb.data(),
+                              ldb, (float *)aa.data(), lda, &f0, (float *)out.data(), n),
                   "gemm");
             break;
         case DType::f64:
-            check(cublasDgemm(c->blas, CUBLAS_OP_N, CUBLAS_OP_N, n, m, k, &d1, (double *)bb.data(),
-                              n, (double *)aa.data(), k, &d0, (double *)out.data(), n),
+            check(cublasDgemm(c->blas, opb, opa, n, m, k, &d1, (double *)bb.data(),
+                              ldb, (double *)aa.data(), lda, &d0, (double *)out.data(), n),
                   "gemm");
             break;
         case DType::c64:
-            check(cublasCgemm(c->blas, CUBLAS_OP_N, CUBLAS_OP_N, n, m, k, &zf1,
-                              (cuComplex *)bb.data(), n, (cuComplex *)aa.data(), k, &zf0,
+            check(cublasCgemm(c->blas, opb, opa, n, m, k, &zf1,
+                              (cuComplex *)bb.data(), ldb, (cuComplex *)aa.data(), lda, &zf0,
                               (cuComplex *)out.data(), n),
                   "gemm");
             break;
         case DType::c128:
-            check(cublasZgemm(c->blas, CUBLAS_OP_N, CUBLAS_OP_N, n, m, k, &z1,
-                              (cuDoubleComplex *)bb.data(), n, (cuDoubleComplex *)aa.data(), k, &z0,
+            check(cublasZgemm(c->blas, opb, opa, n, m, k, &z1,
+                              (cuDoubleComplex *)bb.data(), ldb, (cuDoubleComplex *)aa.data(), lda, &z0,
                               (cuDoubleComplex *)out.data(), n),
                   "gemm");
         }
     } else
         switch (a.dtype) {
         case DType::f32:
-            cblas_sgemm(101, 111, 111, m, n, k, 1, (float *)aa.data(), k, (float *)bb.data(), n, 0,
+            cblas_sgemm(101, at?112:111, bt?112:111, m, n, k, 1, (float *)aa.data(), lda, (float *)bb.data(), ldb, 0,
                         (float *)out.data(), n);
             break;
         case DType::f64:
-            cblas_dgemm(101, 111, 111, m, n, k, 1, (double *)aa.data(), k, (double *)bb.data(), n,
+            cblas_dgemm(101, at?112:111, bt?112:111, m, n, k, 1, (double *)aa.data(), lda, (double *)bb.data(), ldb,
                         0, (double *)out.data(), n);
             break;
         case DType::c64:
-            cblas_cgemm(101, 111, 111, m, n, k, &zf1, aa.data(), k, bb.data(), n, &zf0, out.data(),
+            cblas_cgemm(101, at?112:111, bt?112:111, m, n, k, &zf1, aa.data(), lda, bb.data(), ldb, &zf0, out.data(),
                         n);
             break;
         case DType::c128:
-            cblas_zgemm(101, 111, 111, m, n, k, &z1, aa.data(), k, bb.data(), n, &z0, out.data(),
+            cblas_zgemm(101, at?112:111, bt?112:111, m, n, k, &z1, aa.data(), lda, bb.data(), ldb, &z0, out.data(),
                         n);
         }
     return out;

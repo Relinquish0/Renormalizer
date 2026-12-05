@@ -21,7 +21,14 @@ __global__ void weight_rows_kernel(cuDoubleComplex *out, const cuDoubleComplex *
     }
 }
 
-std::pair<Tensor, Tensor> svd_split(const Tensor &input) {
+static Tensor scratch(Tensor &buffer, const std::shared_ptr<Context> &c, size_t n, DType dtype) {
+    if (!buffer.storage || buffer.size()<n) buffer=Tensor(c,{int64_t(n)},dtype);
+    auto view=buffer;
+    view.shape={int64_t(n)};
+    view.strides={1};
+    return view;
+}
+static std::pair<Tensor, Tensor> svd_split_impl(const Tensor &input, TtnsWorkspace *workspace) {
     if (input.dtype != DType::c128 || input.shape.size() != 2 || !input.size())
         throw std::invalid_argument("TTNS SVD requires a nonempty complex128 matrix");
     if (input.shape[0] > INT_MAX || input.shape[1] > INT_MAX)
@@ -36,19 +43,29 @@ std::pair<Tensor, Tensor> svd_split(const Tensor &input) {
         const bool tall = rows > cols;
         int m = std::max(rows, cols), n = k, lwork = 0;
         auto x = tall ? input.transpose({1, 0}).clone() : input.clone();
-        Tensor vt(c, {k, k}, DType::c128), s(c, {k}, DType::f64);
-        check(cusolverDnZgesvd_bufferSize(c->solver, m, n, &lwork), "TTNS SVD workspace");
-        Tensor work(c, {lwork}, DType::c128);
-        Storage info(c, sizeof(int));
+        Tensor vt(c, {k, k}, DType::c128);
+        auto key=std::make_pair(m,n);
+        if(workspace && workspace->svd_sizes.count(key)) lwork=workspace->svd_sizes.at(key);
+        else {
+            check(cusolverDnZgesvd_bufferSize(c->solver, m, n, &lwork), "TTNS SVD workspace");
+            if(workspace) workspace->svd_sizes[key]=lwork;
+        }
+        Tensor s=workspace?scratch(workspace->svd_s,c,k,DType::f64):Tensor(c,{k},DType::f64);
+        Tensor work=workspace?scratch(workspace->svd_work,c,lwork,DType::c128):Tensor(c,{lwork},DType::c128);
+        std::unique_ptr<Storage> temporary_info;
+        if(workspace) {
+            if(!workspace->svd_info) workspace->svd_info=std::make_unique<Storage>(c,sizeof(int));
+        } else temporary_info=std::make_unique<Storage>(c,sizeof(int));
+        void *info=workspace?workspace->svd_info->pointer:temporary_info->pointer;
         check(cusolverDnZgesvd(c->solver, 'O', 'S', m, n,
                               static_cast<cuDoubleComplex *>(x.data()), m,
                               static_cast<double *>(s.data()),
                               static_cast<cuDoubleComplex *>(x.data()), m,
                               static_cast<cuDoubleComplex *>(vt.data()), n,
                               static_cast<cuDoubleComplex *>(work.data()), lwork, nullptr,
-                              static_cast<int *>(info.pointer)), "TTNS gesvd");
+                              static_cast<int *>(info)), "TTNS gesvd");
         int status = 0;
-        check(cudaMemcpyAsync(&status, info.pointer, sizeof(int), cudaMemcpyDeviceToHost, c->stream),
+        check(cudaMemcpyAsync(&status, info, sizeof(int), cudaMemcpyDeviceToHost, c->stream),
               "TTNS SVD info");
         c->d2h_bytes += sizeof(int);
         c->synchronize();
@@ -87,11 +104,12 @@ std::pair<Tensor, Tensor> svd_split(const Tensor &input) {
     out_u.copy_from_host(ur.data()); out_r.copy_from_host(rr.data());
     return {out_u,out_r};
 }
+std::pair<Tensor, Tensor> svd_split(const Tensor &input) { return svd_split_impl(input,nullptr); }
 
 // The same projected exponential and residual criterion as lattice5's matched.cpp.
 // No restart, reorthogonalization, rank truncation or tolerance adjustment.
-KrylovResult matched_krylov(const Operator &op, const Tensor &input, double tau,
-                           double rtol, double atol, int cap) {
+static KrylovResult matched_krylov_impl(const Operator &op, const Tensor &input, double tau,
+                           double rtol, double atol, int cap, TtnsWorkspace *workspace) {
     if (input.dtype != DType::c128 || !input.size() || input.size() > INT_MAX ||
         !std::isfinite(tau) || !(rtol>0) || !(atol>=0) || cap<1)
         throw std::invalid_argument("invalid matched TTNS Lanczos input");
@@ -99,7 +117,14 @@ KrylovResult matched_krylov(const Operator &op, const Tensor &input, double tau,
     auto x=input.packed();
     double norm=x.norm();
     if (!(norm>0) || !std::isfinite(norm)) throw std::invalid_argument("zero/nonfinite TTNS norm");
-    std::vector<Tensor> q{ x.scaled(1.0/norm) };
+    auto basis_vector=[&](int j, const Tensor &source, double scale) {
+        if(!workspace) return source.scaled(scale);
+        if(workspace->basis.size()<=size_t(j)) workspace->basis.resize(j+1);
+        auto out=scratch(workspace->basis[j],input.context(),n,DType::c128).reshape(x.shape);
+        assign_scaled(out,source,scale);
+        return out;
+    };
+    std::vector<Tensor> q{ basis_vector(0,x,1.0/norm) };
     std::vector<double> alpha(limit), beta(limit);
     for (int j=0;j<limit;++j) {
         auto w=op.apply(q[j]).packed();
@@ -130,9 +155,13 @@ KrylovResult matched_krylov(const Operator &op, const Tensor &input, double tau,
             return {result,m};
         }
         if(m==limit) throw std::runtime_error("matched TTNS Lanczos did not converge");
-        q.push_back(w.scaled(1.0/beta[j]));
+        q.push_back(basis_vector(j+1,w,1.0/beta[j]));
     }
     throw std::runtime_error("unreachable TTNS Lanczos limit");
+}
+KrylovResult matched_krylov(const Operator &op, const Tensor &input, double tau,
+                           double rtol, double atol, int cap) {
+    return matched_krylov_impl(op,input,tau,rtol,atol,cap,nullptr);
 }
 
 static Tensor binary(const Tensor &a, const Tensor &b, const ReferenceStep &s) {
@@ -156,6 +185,23 @@ struct TtnsLocalOperator : Operator {
     struct Op { Value a,b; ReferenceStep plan; };
     std::vector<Op> operations;
     Shape shape;
+    static void prepare_constant(Value &v, const Shape &axes, bool left) {
+        if(v.dynamic>=0 || !v.constant.context()->strided_gemm) return;
+        Shape free;
+        for(size_t i=0;i<v.constant.shape.size();++i)
+            if(std::find(axes.begin(),axes.end(),int64_t(i))==axes.end()) free.push_back(i);
+        Shape order=left?free:axes, other=left?axes:free;
+        order.insert(order.end(),other.begin(),other.end());
+        auto view=v.constant.transpose(order);
+        Shape opposite=other;
+        opposite.insert(opposite.end(),order.begin(),order.begin()+(left?free.size():axes.size()));
+        if(view.contiguous() || v.constant.transpose(opposite).contiguous()) return;
+        Shape inverse(order.size());
+        for(size_t i=0;i<order.size();++i) inverse[order[i]]=i;
+        // Constants do not change during a local Lanczos solve. Retain their
+        // useful layout once, rather than repacking them for every matvec.
+        v.constant=view.packed().transpose(inverse);
+    }
     TtnsLocalOperator(std::vector<Tensor> inputs, const std::vector<ReferenceStep> &plan)
         : shape(inputs.back().shape) {
         std::vector<Value> values;
@@ -164,7 +210,11 @@ struct TtnsLocalOperator : Operator {
             auto a=values.at(s.left), b=values.at(s.right);
             Value out;
             if(a.dynamic<0 && b.dynamic<0) out.constant=binary(a.constant,b.constant,s);
-            else { operations.push_back({a,b,s}); out.dynamic=int(operations.size()); }
+            else {
+                prepare_constant(a,s.left_axes,true);
+                prepare_constant(b,s.right_axes,false);
+                operations.push_back({a,b,s}); out.dynamic=int(operations.size());
+            }
             values.erase(values.begin()+std::max(s.left,s.right));
             values.erase(values.begin()+std::min(s.left,s.right)); values.push_back(out);
         }
@@ -235,12 +285,13 @@ void TtnsEngine::step(double dt) {
                 if(!op.shape.empty()) value=value.reshape(op.shape);
             } else if(op.kind=="contract") value=execute_plan(inputs,op.plan);
             else if(op.kind=="svd") {
-                auto result=svd_split(inputs[0]);
+                auto result=svd_split_impl(inputs[0],reuse_workspace?&workspace:nullptr);
                 registers[op.outputs[0]]=result.first;
                 registers[op.outputs[1]]=result.second;
             } else {
                 TtnsLocalOperator local(inputs,op.plan);
-                auto result=matched_krylov(local,inputs.back(),-op.sign*dt/2);
+                auto result=matched_krylov_impl(local,inputs.back(),-op.sign*dt/2,1e-10,1e-12,12,
+                                                reuse_workspace?&workspace:nullptr);
                 value=result.value;
                 trace.push_back({op.node,int(inputs.back().size()),result.iterations,op.sign});
             }

@@ -95,6 +95,7 @@ PYBIND11_MODULE(_engine, m) {
     py::class_<Context, std::shared_ptr<Context>>(m, "Context")
         .def(py::init<int>(), py::arg("device") = -1)
         .def_readonly("device", &Context::device)
+        .def_readwrite("strided_gemm", &Context::strided_gemm)
         .def("set_cache_limit", &Context::set_cache_limit, py::call_guard<py::gil_scoped_release>())
         .def("set_reference_flags",
              [](Context &c, unsigned flags) {
@@ -118,6 +119,9 @@ PYBIND11_MODULE(_engine, m) {
             d["cache_limit_bytes"] = c.cache_limit_bytes;
             d["system_allocations"] = c.system_allocations;
             d["system_frees"] = c.system_frees;
+            d["pack_calls"] = c.pack_calls;
+            d["pack_bytes"] = c.pack_bytes;
+            d["transpose_gemms"] = c.transpose_gemms;
             return d;
         });
     py::class_<Tensor>(m, "Tensor")
@@ -283,6 +287,7 @@ PYBIND11_MODULE(_engine, m) {
             return std::make_unique<TtnsEngine>(std::move(initial),nodes,count,keep,std::move(program));
         }))
         .def("step", &TtnsEngine::step, py::call_guard<py::gil_scoped_release>())
+        .def_readwrite("reuse_workspace", &TtnsEngine::reuse_workspace)
         .def("observe", [](const TtnsEngine &engine, size_t count, py::list definitions, size_t output) {
             std::vector<TtnsInstruction> program;
             for(auto item:definitions) {

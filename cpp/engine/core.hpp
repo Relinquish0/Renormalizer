@@ -34,6 +34,8 @@ struct DeviceGuard {
 struct Context {
     int device;
     unsigned reference_flags = 0;
+    bool strided_gemm = false;
+    size_t pack_calls = 0, pack_bytes = 0, transpose_gemms = 0;
     std::map<std::pair<std::string, std::vector<Shape>>, std::vector<ReferenceStep>>
         reference_plans;
     cudaStream_t stream = nullptr;
