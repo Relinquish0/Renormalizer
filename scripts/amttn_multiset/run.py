@@ -36,11 +36,16 @@ else:
     assert not USE_GPU,'hide CUDA devices for the independent CPU correctness check'
     gpu='CPU correctness check only'
 managed_pool=None
+managed_api=None
 if args.device=='gpu' and os.environ.get('AMTTN_MANAGED_ALLOC')=='1':
+    import ctypes
     props=cp.cuda.runtime.getDeviceProperties(0)
     assert props['managedMemory'] and props['concurrentManagedAccess']
     managed_pool=cp.cuda.MemoryPool(cp.cuda.malloc_managed)
     cp.cuda.set_allocator(managed_pool.malloc)
+    managed_api=ctypes.CDLL(None)
+    for key in ['allocations','bytes_requested','failures']:
+        getattr(managed_api,'amttn_managed_'+key).restype=ctypes.c_ulonglong
 if args.mode=='freeze':
     print(model.freeze(args.root,args.chi,args.n,args.d),flush=True);raise SystemExit()
 assert args.output is not None
@@ -67,7 +72,13 @@ import importlib.metadata
 report['versions']={name:importlib.metadata.version(name) for name in ['numpy','scipy','opt_einsum']}
 report['versions']['cupy']=cp.__version__ if cp is not None else None
 report['allocation_policy']='managed fallback' if os.environ.get('AMTTN_MANAGED_ALLOC')=='1' else 'resident'
-def save():args.output.write_text(json.dumps(report,indent=2))
+def save():
+    if managed_api is not None:
+        report['managed_interposer']={key:int(getattr(managed_api,'amttn_managed_'+key)())
+                                      for key in ['allocations','bytes_requested','failures']}
+        report['managed_cupy_pool_bytes']=managed_pool.total_bytes()
+        report['managed_paging_note']='Implicit driver migration is not included in explicit transfer counters.'
+    args.output.write_text(json.dumps(report,indent=2))
 
 try:
     start=perf_counter()

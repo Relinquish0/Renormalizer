@@ -17,10 +17,15 @@ records={m:json.loads(next(args.directory.glob(m+'-n*-chi*.json')).read_text()) 
 reference=records['python'];checks={}
 keys=['chi','N','D','g','J','dt','steps','node','gpu','gpu_bus','cpu','affinity','policy','krylov_cap',
       'krylov_rtol','krylov_atol','initial_metadata_sha256','driver_sha256','model_sha256','policy_sha256',
-      'helper_sha256','sweep_sha256','solves','freeze_saturated_nodes']
+      'helper_sha256','sweep_sha256','solves','freeze_saturated_nodes','allocation_policy',
+      'device','dtype','adaptive','set_freezing','cupy_accelerators','paper_J','hopping_coefficient','versions']
 for mode,value in records.items():
     assert value['status']=='completed',(mode,value['status'])
     for key in keys:assert value[key]==reference[key],(mode,key)
+    if value['allocation_policy']=='managed fallback':
+        assert value['managed_interposer']['failures']==0,(mode,value['managed_interposer'])
+        if mode in ['native','pyttn']:assert value['managed_interposer']['allocations']>0
+        else:assert value['managed_cupy_pool_bytes']>0
     a,b=np.array(reference['population']),np.array(value['population'])
     assert a.shape==b.shape==(reference['steps']+1,n)
     assert np.isfinite(b).all() and np.allclose(a,b,rtol=1e-6,atol=1e-8)
