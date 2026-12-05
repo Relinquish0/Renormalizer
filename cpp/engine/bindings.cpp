@@ -1,4 +1,5 @@
 #include "core.hpp"
+#include "ttns.hpp"
 #include <algorithm>
 #include <cstring>
 #include <tuple>
@@ -250,6 +251,37 @@ PYBIND11_MODULE(_engine, m) {
             return out;
         });
     py::class_<Operator, std::shared_ptr<Operator>>(m, "Operator");
+    m.def("svd_split", &svd_split, py::call_guard<py::gil_scoped_release>());
+    m.def("matched_krylov", [](const Operator &op, const Tensor &x, double tau) {
+        KrylovResult result;
+        { py::gil_scoped_release release; result=matched_krylov(op,x,tau); }
+        return py::make_tuple(result.value,result.iterations);
+    });
+    py::class_<TtnsEngine>(m, "TtnsEngine")
+        .def(py::init([](std::vector<Tensor> initial, size_t nodes, size_t count, size_t keep, py::list definitions) {
+            std::vector<TtnsInstruction> program;
+            for(auto item:definitions) {
+                auto d=py::cast<py::dict>(item);
+                TtnsInstruction op;
+                op.kind=py::cast<std::string>(d["kind"]);
+                op.inputs=py::cast<Shape>(d["inputs"]); op.outputs=py::cast<Shape>(d["outputs"]);
+                if(d.contains("shape")) op.shape=py::cast<Shape>(d["shape"]);
+                if(d.contains("permutation")) op.permutation=py::cast<Shape>(d["permutation"]);
+                if(d.contains("node")) op.node=py::cast<int>(d["node"]);
+                if(d.contains("sign")) op.sign=py::cast<int>(d["sign"]);
+                if(d.contains("plan")) for(auto step:py::cast<py::list>(d["plan"])) {
+                    auto s=py::cast<py::tuple>(step);
+                    op.plan.push_back({py::cast<int>(s[0]),py::cast<int>(s[1]),py::cast<Shape>(s[2]),
+                                       py::cast<Shape>(s[3]),py::cast<Shape>(s[4])});
+                }
+                program.push_back(std::move(op));
+            }
+            return std::make_unique<TtnsEngine>(std::move(initial),nodes,count,keep,std::move(program));
+        }))
+        .def("step", &TtnsEngine::step, py::call_guard<py::gil_scoped_release>())
+        .def("export_sites", &TtnsEngine::export_sites, py::call_guard<py::gil_scoped_release>())
+        .def_readonly("steps", &TtnsEngine::steps)
+        .def_property_readonly("trace", [](const TtnsEngine &e) { return e.trace; });
     py::class_<GraphOperator, Operator, std::shared_ptr<GraphOperator>>(m, "GraphOperator")
         .def(py::init<std::vector<Tensor>, Shape, std::vector<Shape>, Shape,
                       std::vector<std::vector<int>>>())
