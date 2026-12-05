@@ -62,6 +62,11 @@ try:
     getter = []
     start = perf_counter()
     if args.mode == 'pyttn':
+        import pyttn.ttnpp
+        binary = Path(pyttn.ttnpp.__file__).resolve()
+        assert binary == (args.reference_dir/'src/pyttn/ttnpp.so').resolve()
+        report['pyttn_binary_sha256'] = hashlib.sha256(binary.read_bytes()).hexdigest()
+        report['pyttn_source'] = str(binary)
         step, population, _ = model.build_pyttn(False, True, initial, getter.append)
     else:
         matched.install()
@@ -168,6 +173,22 @@ try:
         state = getter[0]()
         np.savez(args.output.with_suffix('.final.npz'), coeff=state.coeff,
                  **{'node_%d' % i: n.tensor for i, n in enumerate(state.node_list)})
+    else:
+        # Neutral TTNS interchange for whole-state validation, outside timing.
+        # pyTTN omits the dimension-one physical axis of internal dummy nodes.
+        from pyttn.linalg import Matrix
+        state = getter[0]()
+        with np.load(initial) as frozen:
+            internal = set(frozen['parents'].tolist())
+        tensors = {}
+        for i in range(state.ntensors()):
+            node = state[i]
+            data = np.array(Matrix(node.as_matrix(), backend='blas'), copy=True)
+            data = data.reshape(tuple(node.dims())+(node.hrank(False),))
+            if i in internal:
+                data = np.expand_dims(data, -2)
+            tensors['node_%d' % i] = data
+        np.savez(args.output.with_suffix('.final.npz'), coeff=1.0, **tensors)
     report.update(status='completed', total_evolution_seconds=sum(report['evolution_seconds']),
                   total_observation_seconds=sum(report['observation_seconds']))
     save()
