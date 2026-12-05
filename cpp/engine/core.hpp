@@ -36,6 +36,7 @@ struct Context {
     unsigned reference_flags = 0;
     bool strided_gemm = false;
     size_t pack_calls = 0, pack_bytes = 0, transpose_gemms = 0;
+    size_t batched_gemms = 0, batched_pairs = 0, pointer_h2d_bytes = 0;
     std::map<std::pair<std::string, std::vector<Shape>>, std::vector<ReferenceStep>>
         reference_plans;
     cudaStream_t stream = nullptr;
@@ -94,6 +95,12 @@ struct Tensor {
     Complex dot(const Tensor &, bool conjugate = true) const;
 };
 Tensor contract(const Tensor &, const Tensor &, Shape, Shape);
+struct BatchGemmWorkspace {
+    std::vector<void*> pointers;
+    std::unique_ptr<Storage> device_pointers;
+};
+std::vector<Tensor> contract_many(const std::vector<Tensor>&, const std::vector<Tensor>&,
+                                  Shape, Shape, BatchGemmWorkspace&);
 Tensor gather(const Tensor &, const std::vector<Shape> &);
 void scatter(Tensor &, const Tensor &, const std::vector<Shape> &);
 Tensor assemble(const std::vector<Tensor> &, const std::vector<Shape> &, int64_t rows);

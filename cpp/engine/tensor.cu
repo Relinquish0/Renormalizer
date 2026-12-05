@@ -1,4 +1,5 @@
 #include "core.hpp"
+#include <tuple>
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -661,6 +662,73 @@ Tensor contract(const Tensor &a, const Tensor &b, Shape ax, Shape bx) {
                         n);
         }
     return out;
+}
+std::vector<Tensor> contract_many(const std::vector<Tensor> &left, const std::vector<Tensor> &right,
+                                 Shape ax, Shape bx, BatchGemmWorkspace &work) {
+    if(left.empty() || left.size()!=right.size()) throw std::invalid_argument("batched contraction count");
+    const auto &a=left[0], &b=right[0]; auto c=a.context();
+    if(c->device<0 || left.size()==1) {
+        std::vector<Tensor> out;
+        for(size_t i=0;i<left.size();++i) out.push_back(contract(left[i],right[i],ax,bx));
+        return out;
+    }
+    std::lock_guard<std::recursive_mutex> lock(c->mutex);
+    if(a.dtype!=DType::c128 || b.dtype!=a.dtype || b.context()!=c || left.size()>INT_MAX)
+        throw std::invalid_argument("batched contraction context/dtype");
+    ax=axes_normalize(ax,a.shape.size());bx=axes_normalize(bx,b.shape.size());
+    if(ax.size()!=bx.size()) throw std::invalid_argument("batched contraction axes");
+    for(size_t i=0;i<ax.size();++i) if(a.shape[ax[i]]!=b.shape[bx[i]])
+        throw std::invalid_argument("batched contraction dimensions");
+    auto af=free_axes(ax,a.shape.size()),bf=free_axes(bx,b.shape.size());
+    auto m=product(selected(a.shape,af)),n=product(selected(b.shape,bf)),k=product(selected(a.shape,ax));
+    if(m>INT_MAX || n>INT_MAX || k>INT_MAX) throw std::overflow_error("batched GEMM dimensions");
+    Shape output_shape=append(selected(a.shape,af),selected(b.shape,bf));
+    Shape bank_shape=output_shape;bank_shape.insert(bank_shape.begin(),left.size());
+    Tensor bank(c,bank_shape,DType::c128,k==0);
+    std::vector<Tensor> outputs;
+    for(size_t i=0;i<left.size();++i) {
+        auto out=bank;out.offset+=i*m*n;out.shape=output_shape;out.strides=cstrides(output_shape);
+        outputs.push_back(out);
+    }
+    if(!m || !n || !k) return outputs;
+    auto ap=append(af,ax),bp=append(bx,bf);
+    bool at=c->strided_gemm && !a.transpose(ap).contiguous() && a.transpose(append(ax,af)).contiguous();
+    bool bt=c->strided_gemm && !b.transpose(bp).contiguous() && b.transpose(append(bf,bx)).contiguous();
+    std::map<std::tuple<const Storage*,size_t,Shape,Shape>,Tensor> packed;
+    auto prepare=[&](const Tensor &value,const Shape &permutation,bool transposed) {
+        if(transposed)return value;
+        auto view=value.transpose(permutation);
+        if(view.contiguous())return view;
+        auto key=std::make_tuple(view.storage.get(),view.offset,view.shape,view.strides);
+        auto found=packed.find(key);
+        if(found==packed.end())found=packed.emplace(key,view.packed()).first;
+        return found->second;
+    };
+    size_t count=left.size();work.pointers.resize(3*count);
+    // Tensor copies retain packed input storage until every GEMM is queued.
+    std::vector<Tensor> owners;owners.reserve(2*count);
+    for(size_t i=0;i<count;++i) {
+        if(left[i].shape!=a.shape || right[i].shape!=b.shape || left[i].strides!=a.strides || right[i].strides!=b.strides ||
+           left[i].dtype!=a.dtype || right[i].dtype!=b.dtype || left[i].context()!=c || right[i].context()!=c)
+            throw std::invalid_argument("heterogeneous batched GEMM");
+        auto aa=prepare(left[i],ap,at),bb=prepare(right[i],bp,bt);
+        owners.push_back(aa);owners.push_back(bb);
+        work.pointers[i]=bb.data();work.pointers[count+i]=aa.data();work.pointers[2*count+i]=outputs[i].data();
+    }
+    size_t bytes=work.pointers.size()*sizeof(void*);
+    if(!work.device_pointers || work.device_pointers->bytes<bytes)
+        work.device_pointers=std::make_unique<Storage>(c,bytes);
+    DeviceGuard guard(c->device);
+    check(cudaMemcpyAsync(work.device_pointers->pointer,work.pointers.data(),bytes,cudaMemcpyHostToDevice,c->stream),"batch pointer upload");
+    c->h2d_bytes+=bytes;c->pointer_h2d_bytes+=bytes;
+    auto pointers=static_cast<cuDoubleComplex**>(work.device_pointers->pointer);
+    cuDoubleComplex one=make_cuDoubleComplex(1,0),zero=make_cuDoubleComplex(0,0);
+    check(cublasZgemmBatched(c->blas,bt?CUBLAS_OP_T:CUBLAS_OP_N,at?CUBLAS_OP_T:CUBLAS_OP_N,
+          int(n),int(m),int(k),&one,static_cast<const cuDoubleComplex*const*>(pointers),int(bt?k:n),
+          static_cast<const cuDoubleComplex*const*>(pointers+count),int(at?m:k),&zero,
+          pointers+2*count,int(n),int(count)),"batched TTNS GEMM");
+    ++c->batched_gemms;c->batched_pairs+=count;
+    return outputs;
 }
 __global__ static void index_kernel(char *out, const char *in, size_t n, int bytes, Meta block,
                                     Meta dense, const int64_t *indices, Meta index_meta,

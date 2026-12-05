@@ -105,6 +105,9 @@ static std::pair<Tensor, Tensor> svd_split_impl(const Tensor &input, TtnsWorkspa
     return {out_u,out_r};
 }
 std::pair<Tensor, Tensor> svd_split(const Tensor &input) { return svd_split_impl(input,nullptr); }
+std::pair<Tensor, Tensor> svd_split_reusing(const Tensor &input,TtnsWorkspace *work) {
+    return svd_split_impl(input,work);
+}
 
 // The same projected exponential and residual criterion as lattice5's matched.cpp.
 // No restart, reorthogonalization, rank truncation or tolerance adjustment.
@@ -235,6 +238,153 @@ struct TtnsLocalOperator : Operator {
     }
 };
 
+// Dense local coefficient vector with a leading electronic-set axis. Individual
+// terms retain their own environment/operator layouts; only Krylov scalars are
+// shared, as in the Python flattened Multiset local solve.
+static Tensor set_view(const Tensor &bank, size_t set, const Shape &shape) {
+    auto view=bank;
+    view.offset+=set*product(shape);
+    view.shape=shape;
+    view.strides.resize(shape.size());
+    int64_t stride=1;
+    for(int i=int(shape.size())-1;i>=0;--i) { view.strides[i]=stride; stride*=shape[i]; }
+    return view;
+}
+struct PairLayout { int rank; int64_t shape[16],strides[16]; };
+__global__ static void add_pair_outputs(cuDoubleComplex *target,const cuDoubleComplex *source,
+                                        size_t n,size_t nset,const int *offsets,const int *positions,PairLayout layout) {
+    for(size_t i=blockIdx.x*blockDim.x+threadIdx.x;i<n*nset;i+=size_t(blockDim.x)*gridDim.x) {
+        size_t set=i/n,logical=i%n,rest=logical;int64_t address=0;
+        for(int axis=layout.rank-1;axis>=0;--axis) { address+=(rest%layout.shape[axis])*layout.strides[axis];rest/=layout.shape[axis]; }
+        cuDoubleComplex sum=make_cuDoubleComplex(0,0);
+        for(int k=offsets[set];k<offsets[set+1];++k) sum=cuCadd(sum,source[size_t(positions[k])*n+address]);
+        target[i]=cuCadd(target[i],sum);
+    }
+}
+struct TtnsCoupledOperator : Operator {
+    struct Term { int target, source; std::unique_ptr<TtnsLocalOperator> op; };
+    std::vector<Term> terms;
+    Shape shape, bank_shape;
+    size_t nset;
+    struct Group {
+        size_t begin=0,end=0;
+        std::vector<BatchGemmWorkspace> work;
+        std::unique_ptr<Storage> mapping;
+        std::vector<int> indices;
+    };
+    mutable std::vector<Group> groups;
+    std::shared_ptr<Context> context;
+    bool has_batches=false;
+    static bool compatible(const TtnsLocalOperator &a,const TtnsLocalOperator &b) {
+        if(a.shape!=b.shape || a.operations.size()!=b.operations.size()) return false;
+        auto same=[](const TtnsLocalOperator::Value &a,const TtnsLocalOperator::Value &b) {
+            if(a.dynamic!=b.dynamic)return false;
+            return a.dynamic>=0 || (a.constant.shape==b.constant.shape && a.constant.strides==b.constant.strides);
+        };
+        for(size_t i=0;i<a.operations.size();++i) {
+            const auto &x=a.operations[i],&y=b.operations[i];
+            if(!same(x.a,y.a) || !same(x.b,y.b) || x.plan.left_axes!=y.plan.left_axes ||
+               x.plan.right_axes!=y.plan.right_axes || x.plan.permutation!=y.plan.permutation) return false;
+        }
+        return true;
+    }
+    TtnsCoupledOperator(const std::vector<TtnsInstruction::Term> &definitions,
+                        const std::vector<Tensor> &registers, const Shape &outputs,bool batch)
+        : shape(registers.at(outputs.at(0)).shape), nset(outputs.size()),context(registers.at(outputs.at(0)).context()) {
+        bank_shape=shape; bank_shape.insert(bank_shape.begin(),nset);
+        for(const auto &def:definitions) {
+            if(def.target<0 || def.source<0 || size_t(std::max(def.target,def.source))>=nset)
+                throw std::invalid_argument("Multiset term set index");
+            if(def.inputs.empty() || def.inputs.back()!=outputs[def.source])
+                throw std::invalid_argument("Multiset term source register");
+            std::vector<Tensor> inputs;
+            for(auto id:def.inputs) inputs.push_back(registers.at(id));
+            terms.push_back({def.target,def.source,std::make_unique<TtnsLocalOperator>(inputs,def.plan)});
+        }
+        try { if(batch && context->device>=0) for(size_t begin=0;begin<terms.size();) {
+            size_t end=begin+1;
+            while(end<terms.size() && compatible(*terms[begin].op,*terms[end].op))++end;
+            groups.emplace_back();auto &g=groups.back();g.begin=begin;g.end=end;
+            if(end-begin>1) {
+                has_batches=true;g.work.resize(terms[begin].op->operations.size());
+                g.indices.resize(nset+1);
+                std::vector<int> positions;
+                for(size_t a=0;a<nset;++a) {
+                    g.indices[a]=positions.size();
+                    for(size_t k=begin;k<end;++k) if(size_t(terms[k].target)==a) positions.push_back(k-begin);
+                }
+                g.indices[nset]=positions.size();g.indices.insert(g.indices.end(),positions.begin(),positions.end());
+                size_t bytes=g.indices.size()*sizeof(int);g.mapping=std::make_unique<Storage>(context,bytes);
+                DeviceGuard guard(context->device);
+                check(cudaMemcpyAsync(g.mapping->pointer,g.indices.data(),bytes,cudaMemcpyHostToDevice,context->stream),"Multiset pair mapping");
+                context->h2d_bytes+=bytes;context->pointer_h2d_bytes+=bytes;
+            }
+            begin=end;
+        } } catch(...) {
+            try { context->synchronize(); } catch(...) {}
+            throw;
+        }
+    }
+    ~TtnsCoupledOperator() override {
+        // Exceptional exits must not release host descriptor arrays while an
+        // asynchronous descriptor upload still references them. Normal exits
+        // are fenced explicitly by the engine, where errors can propagate.
+        if(has_batches) { try { context->synchronize(); } catch(...) {} }
+    }
+    void apply_group(const Tensor &x,Tensor &out,Group &group) const {
+        size_t count=group.end-group.begin;
+        const auto &prototype=*terms[group.begin].op;
+        std::vector<std::vector<Tensor>> values(prototype.operations.size()+1);
+        for(size_t k=group.begin;k<group.end;++k) values[0].push_back(set_view(x,terms[k].source,shape));
+        for(size_t j=0;j<prototype.operations.size();++j) {
+            std::vector<Tensor> left,right;
+            for(size_t k=group.begin;k<group.end;++k) {
+                const auto &op=terms[k].op->operations[j];size_t i=k-group.begin;
+                left.push_back(op.a.dynamic<0?op.a.constant:values[op.a.dynamic][i]);
+                right.push_back(op.b.dynamic<0?op.b.constant:values[op.b.dynamic][i]);
+            }
+            const auto &op=prototype.operations[j];
+            auto result=contract_many(left,right,op.plan.left_axes,op.plan.right_axes,group.work[j]);
+            for(auto &tensor:result) tensor=tensor.transpose(op.plan.permutation);
+            values[j+1]=std::move(result);
+            if(op.a.dynamic>=0)values[op.a.dynamic].clear();
+            if(op.b.dynamic>=0)values[op.b.dynamic].clear();
+        }
+        const auto &result=values.back();const auto &first=result.at(0);
+        if(first.shape.size()>16 || first.size()!=product(shape)) throw std::invalid_argument("Multiset scatter layout");
+        for(size_t i=0;i<count;++i) if(result[i].storage!=first.storage || result[i].offset!=first.offset+i*first.size())
+            throw std::runtime_error("Multiset batch output layout differs");
+        PairLayout layout{};layout.rank=first.shape.size();
+        for(int i=0;i<layout.rank;++i) {layout.shape[i]=first.shape[i];layout.strides[i]=first.strides[i];}
+        auto *mapping=static_cast<const int*>(group.mapping->pointer);
+        size_t total=out.size();DeviceGuard guard(context->device);
+        add_pair_outputs<<<std::min<size_t>(65535,(total+255)/256),256,0,context->stream>>>(
+            static_cast<cuDoubleComplex*>(out.data()),static_cast<const cuDoubleComplex*>(first.data()),
+            first.size(),nset,mapping,mapping+nset+1,layout);
+        check(cudaGetLastError(),"Multiset deterministic batch scatter");
+    }
+    Tensor apply(const Tensor &input) const override {
+        auto x=input.reshape(bank_shape);
+        Tensor out(x.context(),bank_shape,DType::c128,true);
+        if(has_batches) {
+            for(auto &group:groups) {
+                if(group.end-group.begin>1)apply_group(x,out,group);
+                else {
+                    const auto &term=terms[group.begin];auto y=term.op->apply(set_view(x,term.source,shape));
+                    auto target=set_view(out,term.target,shape);target.axpy(1,y.reshape(shape));
+                }
+            }
+            return out;
+        }
+        for(const auto &term:terms) {
+            auto y=term.op->apply(set_view(x,term.source,shape));
+            auto target=set_view(out,term.target,shape);
+            target.axpy(1,y.reshape(shape));
+        }
+        return out;
+    }
+};
+
 TtnsEngine::TtnsEngine(std::vector<Tensor> initial, size_t nodes, size_t count, size_t keep,
                        std::vector<TtnsInstruction> instructions)
     : registers(count), program(std::move(instructions)), last_use(count,-1), nsites(nodes), persistent(keep), immutable_end(initial.size()) {
@@ -249,8 +399,10 @@ TtnsEngine::TtnsEngine(std::vector<Tensor> initial, size_t nodes, size_t count, 
     for(size_t pc=0;pc<program.size();++pc) {
         const auto &op=program[pc];
         if(op.kind!="conjugate" && op.kind!="transform" && op.kind!="contract" &&
-           op.kind!="svd" && op.kind!="evolve") throw std::invalid_argument("unknown TTNS instruction");
-        if(op.inputs.empty() || op.outputs.size()!=(op.kind=="svd"?2:1))
+           op.kind!="svd" && op.kind!="svd_many" && op.kind!="evolve" && op.kind!="coupled") throw std::invalid_argument("unknown TTNS instruction");
+        if(op.inputs.empty() || op.outputs.empty() ||
+           (op.kind!="coupled" && op.kind!="svd_many" && op.outputs.size()!=(op.kind=="svd"?2:1)) ||
+           (op.kind=="svd_many" && op.outputs.size()!=2*op.inputs.size()))
             throw std::invalid_argument("invalid TTNS instruction arity");
         for(auto id:op.inputs) {
             if(id<0 || size_t(id)>=count) throw std::invalid_argument("TTNS input register");
@@ -260,6 +412,12 @@ TtnsEngine::TtnsEngine(std::vector<Tensor> initial, size_t nodes, size_t count, 
             throw std::invalid_argument("TTNS output register");
         for(auto id:op.outputs) if(size_t(id)>=nsites && size_t(id)<immutable_end)
             throw std::invalid_argument("TTNS program cannot overwrite an operator or root environment");
+        if(op.kind=="coupled") {
+            if(op.terms.empty()) throw std::invalid_argument("empty Multiset local operator");
+            for(const auto &term:op.terms) for(auto id:term.inputs)
+                if(std::find(op.inputs.begin(),op.inputs.end(),id)==op.inputs.end())
+                    throw std::invalid_argument("Multiset term omitted from lifetime inputs");
+        }
     }
 }
 void TtnsEngine::step(double dt) {
@@ -288,14 +446,35 @@ void TtnsEngine::step(double dt) {
                 auto result=svd_split_impl(inputs[0],reuse_workspace?&workspace:nullptr);
                 registers[op.outputs[0]]=result.first;
                 registers[op.outputs[1]]=result.second;
+            } else if(op.kind=="svd_many") {
+                auto results=svd_split_many(inputs,svd_pool,svd_workers,reuse_workspace?&workspace:nullptr);
+                for(size_t i=0;i<results.size();++i) {
+                    registers[op.outputs[2*i]]=results[i].first;
+                    registers[op.outputs[2*i+1]]=results[i].second;
+                }
+            } else if(op.kind=="coupled") {
+                TtnsCoupledOperator local(op.terms,registers,op.outputs,batch_pairs);
+                Tensor bank(context,local.bank_shape,DType::c128);
+                for(size_t i=0;i<op.outputs.size();++i) {
+                    const auto &source=registers[op.outputs[i]];
+                    if(source.shape!=local.shape) throw std::invalid_argument("Multiset requires compatible fixed ranks");
+                    auto target=set_view(bank,i,local.shape);
+                    assign_scaled(target,source,1);
+                }
+                auto result=matched_krylov_impl(local,bank,-op.sign*dt/2,1e-10,1e-12,krylov_cap,
+                                               reuse_workspace?&workspace:nullptr);
+                if(local.has_batches)context->synchronize();
+                for(size_t i=0;i<op.outputs.size();++i)
+                    registers[op.outputs[i]]=set_view(result.value,i,local.shape);
+                trace.push_back({op.node,int(bank.size()),result.iterations,op.sign});
             } else {
                 TtnsLocalOperator local(inputs,op.plan);
-                auto result=matched_krylov_impl(local,inputs.back(),-op.sign*dt/2,1e-10,1e-12,12,
+                auto result=matched_krylov_impl(local,inputs.back(),-op.sign*dt/2,1e-10,1e-12,krylov_cap,
                                                 reuse_workspace?&workspace:nullptr);
                 value=result.value;
                 trace.push_back({op.node,int(inputs.back().size()),result.iterations,op.sign});
             }
-            if(op.kind!="svd") registers[op.outputs[0]]=value;
+            if(op.kind!="svd" && op.kind!="svd_many" && op.kind!="coupled") registers[op.outputs[0]]=value;
             for(auto id:op.inputs) if(size_t(id)>=immutable_end && last_use[id]==int(pc)) registers[id]=Tensor();
         }
         context->synchronize();
@@ -313,6 +492,40 @@ std::vector<Tensor> TtnsEngine::export_sites() const {
     std::vector<Tensor> result;
     for(size_t i=0;i<nsites;++i) result.push_back(registers[i].clone());
     return result;
+}
+__global__ static void square_weights(double *values, size_t n) {
+    for(size_t i=blockIdx.x*blockDim.x+threadIdx.x;i<n;i+=size_t(blockDim.x)*gridDim.x)
+        values[i]*=values[i];
+}
+Tensor TtnsEngine::root_populations(size_t nset) const {
+    std::lock_guard<std::recursive_mutex> lock(context->mutex);
+    if(!nset || nset>nsites) throw std::invalid_argument("Multiset root count");
+    Tensor values(context,{int64_t(nset)},DType::f64);
+    if(context->device<0) {
+        auto *out=static_cast<double*>(values.data());
+        for(size_t i=0;i<nset;++i) { auto norm=registers[i].norm(); out[i]=norm*norm; }
+        return values;
+    }
+    DeviceGuard guard(context->device);
+    check(cublasSetPointerMode(context->blas,CUBLAS_POINTER_MODE_DEVICE),"Multiset population pointer mode");
+    try {
+        for(size_t i=0;i<nset;++i) {
+            const auto &root=registers[i];
+            if(root.dtype!=DType::c128 || root.size()>INT_MAX)
+                throw std::invalid_argument("Multiset root dtype/dimension");
+            auto packed=root.packed();
+            check(cublasDznrm2(context->blas,int(root.size()),
+                  static_cast<const cuDoubleComplex*>(packed.data()),1,
+                  static_cast<double*>(values.data())+i),"Multiset population norm");
+        }
+        check(cublasSetPointerMode(context->blas,CUBLAS_POINTER_MODE_HOST),"restore BLAS pointer mode");
+    } catch(...) {
+        cublasSetPointerMode(context->blas,CUBLAS_POINTER_MODE_HOST);
+        throw;
+    }
+    square_weights<<<1,256,0,context->stream>>>(static_cast<double*>(values.data()),nset);
+    check(cudaGetLastError(),"Multiset population squares");
+    return values;
 }
 Tensor TtnsEngine::observe(size_t count, const std::vector<TtnsInstruction> &ops, size_t output) const {
     std::lock_guard<std::recursive_mutex> lock(context->mutex);

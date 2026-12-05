@@ -25,7 +25,8 @@ option(RENO_BUILD_CUDA_ENGINE "Build owned CUDA tensors and native execution eng
 if(RENO_BUILD_CUDA_ENGINE)
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
-    pybind11_add_module(_engine MODULE engine/bindings.cpp engine/tensor.cu engine/algorithms.cpp engine/reference.cu engine/ttns.cu)
+    find_package(Threads REQUIRED)
+    pybind11_add_module(_engine MODULE engine/bindings.cpp engine/tensor.cu engine/algorithms.cpp engine/reference.cu engine/ttns.cu engine/ttns_svd.cu)
     option(RENO_REFERENCE_ARITHMETIC "Build optional CuPy 12.3 arithmetic compatibility adapter" OFF)
     if(RENO_REFERENCE_ARITHMETIC)
         execute_process(COMMAND "${Python_EXECUTABLE}" -c "import importlib.util,pathlib; print(pathlib.Path(importlib.util.find_spec('cupy').origin).parent/'_core'/'include')"
@@ -39,6 +40,7 @@ if(RENO_BUILD_CUDA_ENGINE)
     set_target_properties(_engine PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON
         BUILD_RPATH "${BLAS_DIR}" INSTALL_RPATH "${BLAS_DIR}")
     target_link_libraries(_engine PRIVATE CUDA::cudart CUDA::cublas CUDA::cusolver "${RENO_BLAS_LIBRARY}")
+    target_link_libraries(_engine PRIVATE Threads::Threads)
     install(TARGETS _engine LIBRARY DESTINATION renormalizer/_core)
     install(FILES engine/LICENSE.krylov DESTINATION renormalizer/_core)
 endif()

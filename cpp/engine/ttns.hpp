@@ -9,6 +9,12 @@ struct TtnsInstruction {
     Shape inputs, outputs, shape, permutation;
     std::vector<ReferenceStep> plan;
     int node = -1, sign = 1;
+    struct Term {
+        int target, source;
+        Shape inputs;
+        std::vector<ReferenceStep> plan;
+    };
+    std::vector<Term> terms;
 };
 // Scratch never aliases an exported state or a returned solver result.
 struct TtnsWorkspace {
@@ -18,6 +24,10 @@ struct TtnsWorkspace {
     std::vector<Tensor> basis;
 };
 std::pair<Tensor, Tensor> svd_split(const Tensor &);
+std::pair<Tensor, Tensor> svd_split_reusing(const Tensor &, TtnsWorkspace *);
+struct TtnsSvdPool;
+std::vector<std::pair<Tensor,Tensor>> svd_split_many(const std::vector<Tensor>&,
+    std::shared_ptr<TtnsSvdPool>&,int,TtnsWorkspace*);
 KrylovResult matched_krylov(const Operator &, const Tensor &, double tau,
                            double rtol = 1e-10, double atol = 1e-12, int cap = 12);
 struct TtnsEngine {
@@ -29,11 +39,16 @@ struct TtnsEngine {
     size_t nsites, persistent, immutable_end;
     int steps = 0;
     bool reuse_workspace = true;
+    bool batch_pairs = true;
+    int krylov_cap = 12;
+    int svd_workers = 1;
+    std::shared_ptr<TtnsSvdPool> svd_pool;
     TtnsWorkspace workspace;
     TtnsEngine(std::vector<Tensor>, size_t nsites, size_t nregisters, size_t persistent,
                std::vector<TtnsInstruction>);
     void step(double dt);
     std::vector<Tensor> export_sites() const;
     Tensor observe(size_t count, const std::vector<TtnsInstruction> &, size_t output) const;
+    Tensor root_populations(size_t nset) const;
 };
 } // namespace reno

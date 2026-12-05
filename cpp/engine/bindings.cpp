@@ -122,6 +122,9 @@ PYBIND11_MODULE(_engine, m) {
             d["pack_calls"] = c.pack_calls;
             d["pack_bytes"] = c.pack_bytes;
             d["transpose_gemms"] = c.transpose_gemms;
+            d["batched_gemms"] = c.batched_gemms;
+            d["batched_pairs"] = c.batched_pairs;
+            d["pointer_h2d_bytes"] = c.pointer_h2d_bytes;
             return d;
         });
     py::class_<Tensor>(m, "Tensor")
@@ -282,12 +285,28 @@ PYBIND11_MODULE(_engine, m) {
                     op.plan.push_back({py::cast<int>(s[0]),py::cast<int>(s[1]),py::cast<Shape>(s[2]),
                                        py::cast<Shape>(s[3]),py::cast<Shape>(s[4])});
                 }
+                if(d.contains("terms")) for(auto item:py::cast<py::list>(d["terms"])) {
+                    auto td=py::cast<py::dict>(item);
+                    TtnsInstruction::Term term;
+                    term.target=py::cast<int>(td["target"]); term.source=py::cast<int>(td["source"]);
+                    term.inputs=py::cast<Shape>(td["inputs"]);
+                    for(auto step:py::cast<py::list>(td["plan"])) {
+                        auto s=py::cast<py::tuple>(step);
+                        term.plan.push_back({py::cast<int>(s[0]),py::cast<int>(s[1]),py::cast<Shape>(s[2]),
+                                             py::cast<Shape>(s[3]),py::cast<Shape>(s[4])});
+                    }
+                    op.terms.push_back(std::move(term));
+                }
                 program.push_back(std::move(op));
             }
             return std::make_unique<TtnsEngine>(std::move(initial),nodes,count,keep,std::move(program));
         }))
         .def("step", &TtnsEngine::step, py::call_guard<py::gil_scoped_release>())
         .def_readwrite("reuse_workspace", &TtnsEngine::reuse_workspace)
+        .def_readwrite("krylov_cap", &TtnsEngine::krylov_cap)
+        .def_readwrite("batch_pairs", &TtnsEngine::batch_pairs)
+        .def_readwrite("svd_workers", &TtnsEngine::svd_workers)
+        .def("root_populations", &TtnsEngine::root_populations, py::call_guard<py::gil_scoped_release>())
         .def("observe", [](const TtnsEngine &engine, size_t count, py::list definitions, size_t output) {
             std::vector<TtnsInstruction> program;
             for(auto item:definitions) {
