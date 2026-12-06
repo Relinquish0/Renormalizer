@@ -66,4 +66,38 @@ fig.legend(*ax.get_legend_handles_labels(),loc='upper center',bbox_to_anchor=(.5
 fig.text(.5,.02,'Full-state overlap checks against '+reference_label+': passed. '+
          ('Short validation only; no extrapolation to 100 steps.' if args.short else ''),ha='center',color='black',fontsize=10)
 fig.tight_layout(rect=[0,.06,1,.79]);fig.savefig(args.output.with_suffix('.png'),dpi=200);fig.savefig(args.output.with_suffix('.pdf'));plt.close(fig)
+measured=[]
+lines=['# V100 三方实测对比',
+       '', '**%d 个物理步%s；单次实测，不作时间外推。**'%(next(iter(steps)),
+           '（短轨迹核验）' if args.short else ''), '',
+       '模型：25 站点、每个声子模式 128 维、g=4、跃迁系数 -1、dt=0.05。',
+       '收敛策略：'+('Python / C++ 使用原 Python 动态扩展及 allclose；pyTTN 保留原生 expmv / 局部子步。'
+                    if native_convergence else '旧 matched adapter；不是未修改原版的对照。'),
+       '端到端包含启动子步、演化、占据数 / RMSD 观测、GC 与输出；构模及末态导出核验另计。', '',
+       '| χ / 内存策略 | Python / min | C++ Core / min | pyTTN / min | Python/C++ 时间比 | pyTTN/C++ 时间比 |',
+       '|---|---:|---:|---:|---:|---:|']
+for chi,records,check in cases:
+    timing={m:r['workload_seconds'] for m,r in records.items()}
+    measured.append(dict(chi=chi,steps=records['python']['steps'],
+                         allocation_policy=records['python']['allocation_policy'],
+                         workload_seconds=timing,python_over_cpp=timing['python']/timing['native'],
+                         pyttn_over_cpp=timing['pyttn']/timing['native'],validation=check))
+    lines.append('| %d / %s | %.6f | %.6f | %.6f | %.4f | %.4f |'%(
+        chi,records['python']['allocation_policy'],timing['python']/60,timing['native']/60,
+        timing['pyttn']/60,timing['python']/timing['native'],timing['pyttn']/timing['native']))
+lines+=['','时间比定义为同一 χ 下的对照耗时除以 C++ 耗时；内存策略按各组实测记录标注。',
+        '', '| χ | 实现 | 最大占据数差 | 最大 RMSD 差 | 完整末态重叠核验 |',
+        '|---|---|---:|---:|---|']
+for chi,records,check in cases:
+    for mode in ['native','pyttn']:
+        value=check['comparisons'][mode]
+        lines.append('| %d | %s | %.6e | %.6e | %s |'%(
+            chi,mode,value['population_max_abs'],value['rmsd_max_abs'],
+            '通过' if value['state']['passed'] else '未通过'))
+lines+=['', '误差列均以 Python 轨迹为参考。完整末态距离由波函数重叠相减计算，存在舍入底限；',
+        '通过容差为 1e-6，距离算成 0 不代表逐位相同。',
+        '', '原始记录目录：']+['- '+str(p.resolve()) for p in args.directories]
+args.output.with_suffix('.md').write_text('\n'.join(lines)+'\n',encoding='utf-8')
+args.output.with_suffix('.json').write_text(json.dumps(dict(passed=True,short_validation=args.short,
+    native_convergence=native_convergence,cases=measured),indent=2),encoding='utf-8')
 print(json.dumps(rows,indent=2))

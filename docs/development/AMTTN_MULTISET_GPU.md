@@ -1,5 +1,9 @@
 # AMTTN v1 固定 χ Multiset：C++ 扩展与验证协议
 
+本文保留旧匹配适配器实验的历史记录。Lanczos 硬上限已在后续提交修复，
+新的原生收敛三方协议及重新测试见 [AMTTN_NATIVE_CONVERGENCE.md](AMTTN_NATIVE_CONVERGENCE.md)。
+下文旧短测数据不代表新协议的 100 步结果。
+
 实现分支 `codex/multiset-amttn-gpu`。本任务的正式目标是三方各跑 100 个物理时间步，
 当前已实现核心并通过下述核验；完整尺寸三方 100 步结果尚未完成。
 
