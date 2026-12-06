@@ -154,15 +154,25 @@ struct ShardedTtnsHamiltonian {
                 if(e.placement[term.target]==int(r) &&
                    std::find(sources[r].begin(),sources[r].end(),term.source)==sources[r].end())sources[r].push_back(term.source);
             Shape source_regs,output_regs;
-            for(int a:sources[r])source_regs.push_back(instruction.outputs[a]);
-            for(int a:sets[r])output_regs.push_back(instruction.outputs[a]);
-            std::vector<Tensor> values(e.registers.size());
-            for(auto id:source_regs)values[id]=e.registers[id]; // dynamic values: layout only
+            // A local operator needs only its live inputs, not a copy of the
+            // entire tens-of-thousands-entry sweep register file on every GPU.
+            std::vector<Tensor> values;std::map<int,int> slots;
+            auto bind=[&](int id,bool numerical) {
+                auto found=slots.find(id);
+                if(found==slots.end()) {
+                    int index=values.size();values.push_back(e.registers[id]);
+                    found=slots.emplace(id,index).first;
+                }
+                if(numerical)values[found->second]=e.on(id,r);
+                return found->second;
+            };
+            for(int a:sources[r])source_regs.push_back(bind(instruction.outputs[a],false));
+            for(int a:sets[r])output_regs.push_back(bind(instruction.outputs[a],false));
             std::vector<TtnsInstruction::Term> definitions;
             for(auto term:instruction.terms)if(e.placement[term.target]==int(r)) {
                 term.target=local_index[term.target];
                 term.source=std::find(sources[r].begin(),sources[r].end(),term.source)-sources[r].begin();
-                for(size_t i=0;i+1<term.inputs.size();++i)values[term.inputs[i]]=e.on(term.inputs[i],r);
+                for(size_t i=0;i<term.inputs.size();++i)term.inputs[i]=bind(term.inputs[i],i+1<term.inputs.size());
                 definitions.push_back(std::move(term));
             }
             operators[r]=std::make_unique<TtnsCoupledOperator>(definitions,values,source_regs,output_regs,e.batch_pairs);

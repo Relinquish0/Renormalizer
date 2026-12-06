@@ -84,3 +84,29 @@ def test_global_krylov_crosses_24():
     # A second solve tests reused remote generations / basis workspaces.
     engine.step(2.)
     np.testing.assert_allclose(np.concatenate([t.to_numpy() for t in engine.export_sites()]),expm(-2j*h)@x,rtol=3e-9,atol=3e-10)
+
+def test_mid_sweep_rollback_and_retry():
+    require_four();import cupy as cp
+    core=require();contexts=[core.Context(d) for d in range(4)]
+    rng=np.random.RandomState(593);h=rng.normal(size=(8,8));h=(h+h.T)/30
+    x=(rng.normal(size=8)+1j*rng.normal(size=8));initial=[core.Tensor.from_numpy(x[i*2:i*2+2],contexts[i]) for i in range(4)]
+    owners=list(range(4));program=[];repair=None
+    for phase in range(2):
+        terms=[]
+        for a in range(4):
+            for b in range(4):
+                value=h[a*2:a*2+2,b*2:b*2+2].astype(complex).copy()
+                if phase==1 and a==b==0:value[:]=np.nan;repair=len(initial)
+                index=len(initial);initial.append(core.Tensor.from_numpy(value,contexts[a]));owners.append(a)
+                terms.append(dict(target=a,source=b,inputs=[index,b],plan=[(0,1,[1],[0],[0])]))
+        program.append(dict(kind='coupled',inputs=[0,1,2,3]+[t['inputs'][0] for t in terms],
+                            outputs=[0,1,2,3],terms=terms,node=phase,sign=1))
+    engine=core.ShardedTtnsEngine(initial,4,len(initial),len(initial),program,contexts,[0,1,2,3],owners)
+    with pytest.raises(RuntimeError,match='node=1'):engine.step(.2)
+    assert engine.steps==0 and len(engine.trace)==0
+    np.testing.assert_array_equal(np.concatenate([v.to_numpy() for v in engine.export_sites()]),x)
+    with cp.cuda.Device(0):
+        cp.asarray(initial[repair])[:]=cp.asarray(h[:2,:2]);cp.cuda.runtime.deviceSynchronize()
+    engine.step(.2)
+    assert engine.steps==1 and len(engine.trace)==2
+    np.testing.assert_allclose(np.concatenate([v.to_numpy() for v in engine.export_sites()]),expm(-.2j*h)@x,rtol=1e-9,atol=1e-10)
