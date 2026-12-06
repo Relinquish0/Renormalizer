@@ -428,8 +428,17 @@ void TtnsEngine::step(double dt) {
     // in-place by the program. Do not retain a second full set of environments.
     std::vector<Tensor> backup(registers.begin(),registers.begin()+nsites);
     const size_t trace_start=trace.size();
+    size_t active_pc=0;
+    auto propagate = [&](const Operator &local,const Tensor &x,int sign) {
+        if(python_lanczos)
+            return krylov_reusing(local,x,Complex(0,-sign*dt/2),krylov_block_size,
+                                  krylov_rtol,krylov_atol,reuse_workspace?&workspace.basis:nullptr);
+        return matched_krylov_impl(local,x,-sign*dt/2,1e-10,1e-12,krylov_cap,
+                                   reuse_workspace?&workspace:nullptr);
+    };
     try {
         for(size_t pc=0;pc<program.size();++pc) {
+            active_pc=pc;
             const auto &op=program[pc];
             std::vector<Tensor> inputs;
             for(auto id:op.inputs) {
@@ -461,16 +470,14 @@ void TtnsEngine::step(double dt) {
                     auto target=set_view(bank,i,local.shape);
                     assign_scaled(target,source,1);
                 }
-                auto result=matched_krylov_impl(local,bank,-op.sign*dt/2,1e-10,1e-12,krylov_cap,
-                                               reuse_workspace?&workspace:nullptr);
+                auto result=propagate(local,bank,op.sign);
                 if(local.has_batches)context->synchronize();
                 for(size_t i=0;i<op.outputs.size();++i)
                     registers[op.outputs[i]]=set_view(result.value,i,local.shape);
                 trace.push_back({op.node,int(bank.size()),result.iterations,op.sign});
             } else {
                 TtnsLocalOperator local(inputs,op.plan);
-                auto result=matched_krylov_impl(local,inputs.back(),-op.sign*dt/2,1e-10,1e-12,krylov_cap,
-                                                reuse_workspace?&workspace:nullptr);
+                auto result=propagate(local,inputs.back(),op.sign);
                 value=result.value;
                 trace.push_back({op.node,int(inputs.back().size()),result.iterations,op.sign});
             }
@@ -480,11 +487,18 @@ void TtnsEngine::step(double dt) {
         context->synchronize();
         for(size_t i=immutable_end;i<registers.size();++i) registers[i]=Tensor();
         ++steps;
-    } catch(...) {
+    } catch(const std::exception &error) {
         for(size_t i=0;i<nsites;++i) registers[i]=backup[i];
         for(size_t i=immutable_end;i<registers.size();++i) registers[i]=Tensor();
         trace.resize(trace_start);
-        throw;
+        const auto &op=program.at(active_pc);
+        throw std::runtime_error("TTNS node="+std::to_string(op.node)+" instruction="+
+            std::to_string(active_pc)+" kind="+op.kind+" dt="+std::to_string(dt)+
+            " solver="+(python_lanczos?"python-dynamic":"legacy-capped")+": "+error.what());
+    } catch(...) {
+        for(size_t i=0;i<nsites;++i) registers[i]=backup[i];
+        for(size_t i=immutable_end;i<registers.size();++i) registers[i]=Tensor();
+        trace.resize(trace_start);throw;
     }
 }
 std::vector<Tensor> TtnsEngine::export_sites() const {

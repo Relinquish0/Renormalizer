@@ -189,6 +189,8 @@ struct KrylovResult {
 };
 KrylovResult krylov(const Operator &, const Tensor &, Complex dt, int block_size = 50,
                     double rtol = 1e-5, double atol = 1e-8);
+KrylovResult krylov_reusing(const Operator &, const Tensor &, Complex dt, int block_size,
+                           double rtol, double atol, std::vector<Tensor> *basis_cache);
 struct QRResult {
     Tensor u, v;
     Charges left, right;

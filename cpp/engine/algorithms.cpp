@@ -333,7 +333,12 @@ static Tensor basis_row(const Tensor &workspace, size_t row, const Shape &shape)
 }
 KrylovResult krylov(const Operator &op, const Tensor &input, Complex dt, int block_size,
                     double rtol, double atol) {
-    if (input.dtype != DType::c128 || block_size < 1 || !input.size())
+    return krylov_reusing(op,input,dt,block_size,rtol,atol,nullptr);
+}
+KrylovResult krylov_reusing(const Operator &op, const Tensor &input, Complex dt, int block_size,
+                           double rtol, double atol, std::vector<Tensor> *basis_cache) {
+    if (input.dtype != DType::c128 || block_size < 1 || !input.size() ||
+        !std::isfinite(rtol) || !std::isfinite(atol) || rtol<0 || atol<0)
         throw std::invalid_argument(
             "Krylov needs nonempty complex128 tensor and positive block size");
     double norm = input.norm();
@@ -342,8 +347,23 @@ KrylovResult krylov(const Operator &op, const Tensor &input, Complex dt, int blo
     std::vector<Tensor> basis;
     basis.reserve(block_size);
     size_t capacity = block_size;
-    Tensor workspace(input.context(), {int64_t(capacity), int64_t(input.size())}, input.dtype);
-    basis.push_back(basis_row(workspace, 0, input.shape));
+    Tensor workspace;
+    // A block size is a growth quantum, never an iteration limit. TTNS keeps
+    // individually owned vectors so extending a large GPU basis does not
+    // temporarily require both an old and a new contiguous basis bank.
+    auto cached_row = [&](size_t row) {
+        if (basis_cache->size()<=row) basis_cache->resize(row+1);
+        auto &buffer=(*basis_cache)[row];
+        if (!buffer.storage || buffer.size()<input.size())
+            buffer=Tensor(input.context(),{int64_t(input.size())},input.dtype);
+        auto view=buffer;view.shape={int64_t(input.size())};view.strides={1};
+        return view.reshape(input.shape);
+    };
+    if (basis_cache) basis.push_back(cached_row(0));
+    else {
+        workspace=Tensor(input.context(),{int64_t(capacity),int64_t(input.size())},input.dtype);
+        basis.push_back(basis_row(workspace,0,input.shape));
+    }
     if (input.context()->reference_flags & 4)
         reference_divide(basis[0], input.packed(), norm);
     else
@@ -384,7 +404,7 @@ KrylovResult krylov(const Operator &op, const Tensor &input, Complex dt, int blo
                 return {value, int(j + 1)};
             previous = value;
         }
-        if (basis.size() == capacity) {
+        if (!basis_cache && basis.size() == capacity) {
             capacity += block_size;
             Tensor expanded(input.context(), {int64_t(capacity), int64_t(input.size())},
                             input.dtype);
@@ -396,7 +416,7 @@ KrylovResult krylov(const Operator &op, const Tensor &input, Complex dt, int blo
             for (size_t i = 0; i < basis.size(); ++i)
                 basis[i] = basis_row(workspace, i, input.shape);
         }
-        basis.push_back(basis_row(workspace, j + 1, input.shape));
+        basis.push_back(basis_cache ? cached_row(j+1) : basis_row(workspace,j+1,input.shape));
         if (input.context()->reference_flags & 4)
             reference_divide(basis.back(), w, b);
         else

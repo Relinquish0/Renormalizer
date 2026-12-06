@@ -254,8 +254,8 @@ class NativeTtns:
         from renormalizer.utils import EvolveMethod
         if type(state) is not TTNS or type(operator) is not TTNO:
             raise NotImplementedError("native TTNS currently supports singleset only")
-        if policy != "matched-svd-v1":
-            raise NotImplementedError("select the unchanged matched fixed-SVD policy explicitly")
+        if policy not in ("matched-svd-v1", "python-svd-v2"):
+            raise NotImplementedError("select a supported fixed-SVD policy explicitly")
         if state.evolve_config.method != EvolveMethod.tdvp_ps or state.evolve_config.adaptive:
             raise NotImplementedError("native TTNS needs fixed-step single-site TDVP-PS")
         if any(np.any(n.qn) for n in state.node_list) or np.any(state.qntot):
@@ -299,6 +299,7 @@ class NativeTtns:
                    for node in state.node_list+operator.node_list]
         initial.append(core.Tensor.from_numpy(np.ones((1, 1, 1), dtype=np.complex128), out.context))
         out.state = core.TtnsEngine(initial, len(state.node_list), len(compiler.shapes), compiler.persistent, program)
+        out.state.python_lanczos=policy=="python-svd-v2"
         if hasattr(out.state, 'reuse_workspace'):
             out.state.reuse_workspace = bool(reuse_workspace)
         out.instruction_count = len(program)

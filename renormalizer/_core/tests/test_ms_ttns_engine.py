@@ -10,7 +10,8 @@ pytestmark=pytest.mark.skipif(not available(),reason='resident Multiset engine n
 @pytest.mark.parametrize('device',[-1,0])
 @pytest.mark.parametrize('optimized',[False,True])
 @pytest.mark.parametrize('identity_only',[False,True])
-def test_coupled_complex_dense_and_ownership(device,optimized,identity_only):
+@pytest.mark.parametrize('policy',['python-ms-svd-v2','matched-ms-svd-v1'])
+def test_coupled_complex_dense_and_ownership(device,optimized,identity_only,policy):
     from renormalizer import BasisSHO,Op
     from renormalizer.tn import BasisTree,TTNS,MsTTNS,MsTTNO
     from renormalizer.utils import EvolveConfig,EvolveMethod
@@ -33,7 +34,7 @@ def test_coupled_complex_dense_and_ownership(device,optimized,identity_only):
                 [dv.conj().T,.2*np.kron(eye,n)+.1*np.kron(x,eye)]])
     vector=lambda s:np.concatenate([c.todense(order=bases).ravel() for c in s.ttns_list])
     initial=vector(state)
-    native=NativeMsTtns.from_python(state,operator,device,policy='matched-ms-svd-v1',
+    native=NativeMsTtns.from_python(state,operator,device,policy=policy,
                                    reuse_workspace=optimized,strided_gemm=optimized,simplify_identity=optimized,batch_pairs=optimized,
                                    svd_workers=4 if optimized else 1)
     assert native.identity_pairs==(2 if optimized and identity_only else 0)

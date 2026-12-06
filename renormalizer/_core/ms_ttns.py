@@ -211,14 +211,18 @@ class NativeMsTtns:
     policy does not implement adaptive ranks, set freezing or imaginary time.
     """
     @classmethod
-    def from_python(cls, state, operator, device=0, *, policy, cache_bytes=2*1024**3,
-                    reuse_workspace=True, strided_gemm=True, simplify_identity=True, batch_pairs=True, svd_workers=4, krylov_cap=24):
+    def from_python(cls, state, operator, device=0, *, policy='python-ms-svd-v2', cache_bytes=2*1024**3,
+                    reuse_workspace=True, strided_gemm=True, simplify_identity=True, batch_pairs=True,
+                    svd_workers=4, krylov_cap=24, krylov_block_size=50, krylov_rtol=1e-8, krylov_atol=1e-10):
         from renormalizer.tn import MsTTNS, MsTTNO
         from renormalizer.utils import EvolveMethod
         if type(state) is not MsTTNS or type(operator) is not MsTTNO:
             raise TypeError('NativeMsTtns requires MsTTNS / MsTTNO')
-        if policy!='matched-ms-svd-v1' or krylov_cap<1:
-            raise NotImplementedError('select the matched fixed-SVD Multiset policy explicitly')
+        if policy not in ('python-ms-svd-v2','matched-ms-svd-v1'):
+            raise NotImplementedError('unsupported fixed-SVD Multiset policy')
+        if (krylov_block_size<1 or not np.isfinite(krylov_rtol) or not np.isfinite(krylov_atol)
+                or krylov_rtol<0 or krylov_atol<0 or krylov_cap<1):
+            raise ValueError('invalid Krylov workspace/tolerance settings')
         if state.evolve_config.method!=EvolveMethod.tdvp_ps or state.evolve_config.adaptive:
             raise NotImplementedError('native Multiset needs fixed-step single-site TDVP-PS')
         if state.nset!=operator.nset: raise ValueError('Multiset state/operator set count')
@@ -240,6 +244,8 @@ class NativeMsTtns:
         core = require()
         if not hasattr(core.TtnsEngine,'root_populations'):
             raise RuntimeError('Rebuild the C++ engine with resident Multiset support')
+        if policy=='python-ms-svd-v2' and not hasattr(core.TtnsEngine,'python_lanczos'):
+            raise RuntimeError('Rebuild the C++ engine with dynamic reference Lanczos')
         out=cls();out._lock=threading.RLock();out.nset=state.nset;out.nn=len(state.node_list)
         out.context=core.Context(device);out.context.set_cache_limit(int(cache_bytes))
         out.context.strided_gemm=bool(strided_gemm)
@@ -254,6 +260,9 @@ class NativeMsTtns:
         initial.append(core.Tensor.from_numpy(np.ones((1,1,1),dtype=complex),out.context))
         out.state=core.TtnsEngine(initial,compiler.n,len(compiler.shapes),compiler.persistent,program)
         out.state.reuse_workspace=bool(reuse_workspace);out.state.krylov_cap=int(krylov_cap)
+        out.state.python_lanczos=policy=='python-ms-svd-v2'
+        out.state.krylov_block_size=int(krylov_block_size)
+        out.state.krylov_rtol=float(krylov_rtol);out.state.krylov_atol=float(krylov_atol)
         out.state.batch_pairs=bool(batch_pairs)
         out.state.svd_workers=int(svd_workers)
         out.instruction_count=len(program);out.planned_instruction_count=compiler.planned_count
