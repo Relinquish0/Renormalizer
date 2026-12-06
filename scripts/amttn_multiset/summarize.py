@@ -37,7 +37,11 @@ with args.output.with_suffix('.csv').open('w',newline='') as f:
     writer=csv.DictWriter(f,fieldnames=list(rows[0]));writer.writeheader();writer.writerows(rows)
 fig,(ax,agreement)=plt.subplots(1,2,figsize=(12.5,5.2),gridspec_kw={'width_ratios':[1.25,1]})
 x=np.arange(len(cases));width=.23
-modes=[('python','Python (matched)','#4c78a8'),('native','C++ Core','#f58518'),('pyttn','pyTTN (matched)','#54a24b')]
+native_convergence=all(records['python']['policy']=='original-convergence-svd-v2' for _,records,_ in cases)
+reference_label='Python' if native_convergence else 'matched Python'
+modes=[('python','Python (native convergence)' if native_convergence else 'Python (matched)','#4c78a8'),
+       ('native','C++ Core','#f58518'),
+       ('pyttn','pyTTN (native convergence)' if native_convergence else 'pyTTN (matched)','#54a24b')]
 peak=max(case[2]['comparisons'][mode]['population_max_abs'] for case in cases for mode,_,_ in modes)
 power=int(np.floor(np.log10(peak))) if peak>0 else 0
 for index,(mode,label,color) in enumerate(modes):
@@ -52,14 +56,14 @@ ax.set_xticks(x,labels);ax.set_ylabel('End-to-end time (minutes)')
 ax.set_title('Measured end-to-end time')
 agreement.set_xticks(x,['$\\chi=%d$'%chi for chi,_,_ in cases])
 agreement.set_ylabel(r'Maximum $|\Delta P|$ / $10^{%d}$'%power)
-agreement.set_title('Population difference from matched Python')
+agreement.set_title('Population difference from '+reference_label)
 for panel in [ax,agreement]:
     panel.set_ylim(0,panel.get_ylim()[1]*1.18)
     panel.spines[['top','right']].set_visible(False)
-fig.suptitle('%s: matched AMTTN Holstein\n%d physical steps%s'%(
+fig.suptitle('%s: AMTTN Holstein\n%d physical steps%s'%(
     next(iter(hardware))[1],next(iter(steps)),' (short validation)' if args.short else ''))
 fig.legend(*ax.get_legend_handles_labels(),loc='upper center',bbox_to_anchor=(.5,.89),ncol=3,frameon=False)
-fig.text(.5,.02,'Full-state overlap checks against matched Python: passed. '+
+fig.text(.5,.02,'Full-state overlap checks against '+reference_label+': passed. '+
          ('Short validation only; no extrapolation to 100 steps.' if args.short else ''),ha='center',color='black',fontsize=10)
 fig.tight_layout(rect=[0,.06,1,.79]);fig.savefig(args.output.with_suffix('.png'),dpi=200);fig.savefig(args.output.with_suffix('.pdf'));plt.close(fig)
 print(json.dumps(rows,indent=2))

@@ -46,6 +46,22 @@ def test_compatibility_entry_has_no_hard_limit(device):
     np.testing.assert_allclose(value.to_numpy(),np.exp(-1j*np.diag(h))*x,rtol=2e-9,atol=2e-10)
 
 @pytest.mark.parametrize('device',[-1,0])
+def test_successive_approximation_schedule(device):
+    # A tiny time interval would pass the old residual test before m=7.
+    # The Python policy must first compare its m=5 and m=7 approximations.
+    from renormalizer.lib import expm_krylov
+    from renormalizer.mps.backend import xp
+    core=require();ctx=core.Context(device)
+    h=np.diag(np.linspace(-.1,.1,64)).astype(complex);x=np.ones(64,complex)*(1+.3j)
+    reference,m=expm_krylov(lambda v:xp.asarray(h)@v,-.03j,xp.asarray(x),rtol=1e-8,atol=1e-10)
+    reference=np.asarray(reference) if xp is np else xp.asnumpy(reference)
+    engine=core.TtnsEngine([core.Tensor.from_numpy(x,ctx),core.Tensor.from_numpy(h,ctx)],1,2,2,
+        [dict(kind='evolve',inputs=[1,0],outputs=[0],node=0,sign=1,plan=[(0,1,[1],[0],[0])])])
+    engine.step(.06)
+    assert m==engine.trace[0][2]==7
+    np.testing.assert_allclose(engine.export_sites()[0].to_numpy(),reference,rtol=1e-12,atol=1e-12)
+
+@pytest.mark.parametrize('device',[-1,0])
 def test_full_space_and_breakdown(device):
     core=require();ctx=core.Context(device)
     for h in [np.array([[3.]],complex),np.eye(8,dtype=complex)*3]:
