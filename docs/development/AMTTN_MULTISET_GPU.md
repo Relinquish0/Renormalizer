@@ -124,6 +124,35 @@ V100 完整模型初测 523749 的 C++ 两步完成，但 pyTTN 在首次环境�
 `final/v100-100-step-comparison.{csv,png,pdf}`；短测图使用独立名称及明确的 short validation 标记。
 上述为作业提交记录，不代表已经完成 100 步。禁止将短测耗时外推后作为实测值绘图。
 
+## 2026-12-06 结果检查与收敛处理溯源
+
+短测 523759 / 523760 均 COMPLETED，通过了三方占据数和整个末态重叠核验。
+每组为完整 25 站点、声子维数 128 模型的两个物理步（tω0=0.1），共 11 个 sweep。
+这些结果使用 `matched-ms-svd-v1` 适配器；Python 与 pyTTN 均替换了默认局部传播器，
+不能称作未修改原版的性能。原始结果与对比图放在忽略目录，不随 Git 提交。
+
+100 步作业 523761 的 C++ 完成 18 步后在第 19 步抛出
+`matched TTNS Lanczos did not converge`，该作业未运行后续 Python / pyTTN。
+因此尚无完整三方 100 步结果；依赖作业 523762 / 523763 没有启动，已在本次检查中取消。
+兼容设置后的 memcheck 523758 在 30 分钟超时，不计为 memcheck 通过。
+
+硬停止的来源是早期 singleset 匹配实现提交 `b796171`：
+`matched_krylov_impl` 使用 `limit=min(n,cap)`，到 limit 且残差不达标就抛错。
+Multiset 提交 `df1751` 沿用此处理并把 cap 设为作者示例中的 24。
+共享 `matched.cpp` 同样在 m=24 未收敛时返回 -4；Python / pyTTN 匹配适配器据此抛异常。
+`prepare_pyttn.py` 替换了 pyTTN 原 complex expmv 的整个 operator() 主体，去掉了原来的
+局部子步推进循环。这是迁移 / 实验适配的行为差异，不是原库要求到 24 就结束演化。
+
+实际 Python 参考 `renormalizer/lib/krylov/krylov.py` 中，block_size=50 是分配 / 扩容批量，
+迭代上界是局部向量空间维数；工作区不足就增长，按相邻指数作用结果的 allclose 判据收敛。
+Multiset 入口实际传 rtol=1e-8、atol=1e-10；当前匹配器使用另一套 residual 判据与
+rtol=1e-10、atol=1e-12，因此恢复原行为还需要对齐收敛判断，而非只调大 cap。
+未修改 pyTTN 的 krylov_dim=24 限制单次子空间，但外层会调整局部时间子步完成目标 dt。
+
+现有日志能证明 C++ 在第 19 步达到 24 维仍未满足当前残差条件；未记录失败节点及残差值，
+无法据此确定需要增加多少维，也不能据此断定物理演化发散。
+本次溯源没有修改数值内核；动态扩展、参考收敛判断的恢复与完整轨迹重测仍待完成。
+
 ## 文件
 
 源码 / 驱动：`scripts/amttn_multiset/`。
