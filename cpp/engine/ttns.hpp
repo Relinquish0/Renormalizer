@@ -43,7 +43,8 @@ struct TtnsEngine {
     int krylov_cap = 12;
     // The normal solver follows the Python reference, including dynamic
     // growth, breakdown and successive-approximation allclose. The capped
-    // solver remains explicit legacy benchmark compatibility only.
+    // compatibility entry point also grows dynamically (its former cap is a
+    // growth quantum), with the old explicitly selected tolerance settings.
     bool python_lanczos = true;
     int krylov_block_size = 50;
     double krylov_rtol = 1e-8, krylov_atol = 1e-10;

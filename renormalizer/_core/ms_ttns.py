@@ -260,9 +260,12 @@ class NativeMsTtns:
         initial.append(core.Tensor.from_numpy(np.ones((1,1,1),dtype=complex),out.context))
         out.state=core.TtnsEngine(initial,compiler.n,len(compiler.shapes),compiler.persistent,program)
         out.state.reuse_workspace=bool(reuse_workspace);out.state.krylov_cap=int(krylov_cap)
-        out.state.python_lanczos=policy=='python-ms-svd-v2'
-        out.state.krylov_block_size=int(krylov_block_size)
-        out.state.krylov_rtol=float(krylov_rtol);out.state.krylov_atol=float(krylov_atol)
+        if hasattr(out.state,'python_lanczos'):
+            # The old policy spelling remains an API alias, not an escape
+            # hatch back to the removed capped solver.
+            out.state.python_lanczos=True
+            out.state.krylov_block_size=int(krylov_block_size)
+            out.state.krylov_rtol=float(krylov_rtol);out.state.krylov_atol=float(krylov_atol)
         out.state.batch_pairs=bool(batch_pairs)
         out.state.svd_workers=int(svd_workers)
         out.instruction_count=len(program);out.planned_instruction_count=compiler.planned_count

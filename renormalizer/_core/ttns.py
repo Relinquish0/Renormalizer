@@ -299,7 +299,10 @@ class NativeTtns:
                    for node in state.node_list+operator.node_list]
         initial.append(core.Tensor.from_numpy(np.ones((1, 1, 1), dtype=np.complex128), out.context))
         out.state = core.TtnsEngine(initial, len(state.node_list), len(compiler.shapes), compiler.persistent, program)
-        out.state.python_lanczos=policy=="python-svd-v2"
+        if hasattr(out.state,'python_lanczos'):
+            out.state.python_lanczos=policy=="python-svd-v2"
+        elif policy=="python-svd-v2":
+            raise RuntimeError("Rebuild the native engine with dynamic reference Lanczos")
         if hasattr(out.state, 'reuse_workspace'):
             out.state.reuse_workspace = bool(reuse_workspace)
         out.instruction_count = len(program)

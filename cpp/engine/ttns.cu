@@ -109,58 +109,15 @@ std::pair<Tensor, Tensor> svd_split_reusing(const Tensor &input,TtnsWorkspace *w
     return svd_split_impl(input,work);
 }
 
-// The same projected exponential and residual criterion as lattice5's matched.cpp.
-// No restart, reorthogonalization, rank truncation or tolerance adjustment.
+// Compatibility entry point: the old cap argument is now only a workspace
+// growth quantum. Every TTNS path uses the reference convergence treatment.
 static KrylovResult matched_krylov_impl(const Operator &op, const Tensor &input, double tau,
                            double rtol, double atol, int cap, TtnsWorkspace *workspace) {
     if (input.dtype != DType::c128 || !input.size() || input.size() > INT_MAX ||
         !std::isfinite(tau) || !(rtol>0) || !(atol>=0) || cap<1)
         throw std::invalid_argument("invalid matched TTNS Lanczos input");
-    const int n=int(input.size()), limit=std::min(n,cap);
-    auto x=input.packed();
-    double norm=x.norm();
-    if (!(norm>0) || !std::isfinite(norm)) throw std::invalid_argument("zero/nonfinite TTNS norm");
-    auto basis_vector=[&](int j, const Tensor &source, double scale) {
-        if(!workspace) return source.scaled(scale);
-        if(workspace->basis.size()<=size_t(j)) workspace->basis.resize(j+1);
-        auto out=scratch(workspace->basis[j],input.context(),n,DType::c128).reshape(x.shape);
-        assign_scaled(out,source,scale);
-        return out;
-    };
-    std::vector<Tensor> q{ basis_vector(0,x,1.0/norm) };
-    std::vector<double> alpha(limit), beta(limit);
-    for (int j=0;j<limit;++j) {
-        auto w=op.apply(q[j]).packed();
-        alpha[j]=q[j].dot(w).real();
-        w.axpy(-alpha[j],q[j]);
-        if (j) w.axpy(-beta[j-1],q[j-1]);
-        beta[j]=w.norm();
-        int m=j+1, info=0;
-        std::vector<double> eig(alpha.begin(),alpha.begin()+m), off(std::max(1,m-1)),
-                            vec(size_t(m)*m), work(std::max(1,2*m));
-        std::copy_n(beta.begin(),m-1,off.begin());
-        dstev_("V",&m,eig.data(),off.data(),vec.data(),&m,work.data(),&info);
-        if(info) throw std::runtime_error("TTNS dstev failed");
-        std::vector<Complex> y(m);
-        for(int row=0;row<m;++row) {
-            Complex sum{};
-            for(int k=0;k<m;++k)
-                sum+=vec[k*m+row]*vec[k*m]*std::exp(Complex(0,tau*eig[k]));
-            y[row]=norm*sum;
-        }
-        const double residual=std::abs(tau)*beta[j]*std::abs(y[j]);
-        const double breakdown=64*std::numeric_limits<double>::epsilon()*
-            std::max({1.0,std::abs(alpha[j]),j ? beta[j-1] : 0.0});
-        if(!std::isfinite(residual)) throw std::runtime_error("nonfinite TTNS Lanczos residual");
-        if (beta[j]<=breakdown || m==n || residual<=atol+rtol*norm) {
-            auto result=q[0].scaled(y[0]);
-            for(int k=1;k<m;++k) result.axpy(y[k],q[k]);
-            return {result,m};
-        }
-        if(m==limit) throw std::runtime_error("matched TTNS Lanczos did not converge");
-        q.push_back(basis_vector(j+1,w,1.0/beta[j]));
-    }
-    throw std::runtime_error("unreachable TTNS Lanczos limit");
+    return krylov_reusing(op,input,Complex(0,tau),cap,rtol,atol,
+                          workspace?&workspace->basis:nullptr);
 }
 KrylovResult matched_krylov(const Operator &op, const Tensor &input, double tau,
                            double rtol, double atol, int cap) {
@@ -494,7 +451,7 @@ void TtnsEngine::step(double dt) {
         const auto &op=program.at(active_pc);
         throw std::runtime_error("TTNS node="+std::to_string(op.node)+" instruction="+
             std::to_string(active_pc)+" kind="+op.kind+" dt="+std::to_string(dt)+
-            " solver="+(python_lanczos?"python-dynamic":"legacy-capped")+": "+error.what());
+            " solver="+(python_lanczos?"python-dynamic":"compatibility-dynamic")+": "+error.what());
     } catch(...) {
         for(size_t i=0;i<nsites;++i) registers[i]=backup[i];
         for(size_t i=immutable_end;i<registers.size();++i) registers[i]=Tensor();

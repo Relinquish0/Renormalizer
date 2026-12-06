@@ -36,6 +36,16 @@ def test_sweep_exceeds_24_and_matches_python(device,reuse,block_size):
     np.testing.assert_array_equal(initial[0].to_numpy(),x)
 
 @pytest.mark.parametrize('device',[-1,0])
+def test_compatibility_entry_has_no_hard_limit(device):
+    core=require();ctx=core.Context(device)
+    h=np.diag(np.linspace(-30.,30.,96)).astype(complex)
+    x=np.ones(96,complex)*(1+.3j)
+    value,m=core.matched_krylov(core.DenseOperator(core.Tensor.from_numpy(h,ctx)),
+                                core.Tensor.from_numpy(x,ctx),-1.)
+    assert m>24
+    np.testing.assert_allclose(value.to_numpy(),np.exp(-1j*np.diag(h))*x,rtol=2e-9,atol=2e-10)
+
+@pytest.mark.parametrize('device',[-1,0])
 def test_full_space_and_breakdown(device):
     core=require();ctx=core.Context(device)
     for h in [np.array([[3.]],complex),np.eye(8,dtype=complex)*3]:
