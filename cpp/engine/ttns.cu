@@ -4,6 +4,9 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <condition_variable>
+#include <functional>
+#include <thread>
 
 namespace reno {
 extern "C" {
@@ -221,8 +224,8 @@ __global__ static void add_pair_outputs(cuDoubleComplex *target,const cuDoubleCo
 struct TtnsCoupledOperator : Operator {
     struct Term { int target, source; std::unique_ptr<TtnsLocalOperator> op; };
     std::vector<Term> terms;
-    Shape shape, bank_shape;
-    size_t nset;
+    Shape shape, bank_shape,source_shape;
+    size_t nset,nsource;
     struct Group {
         size_t begin=0,end=0;
         std::vector<BatchGemmWorkspace> work;
@@ -247,12 +250,17 @@ struct TtnsCoupledOperator : Operator {
     }
     TtnsCoupledOperator(const std::vector<TtnsInstruction::Term> &definitions,
                         const std::vector<Tensor> &registers, const Shape &outputs,bool batch)
-        : shape(registers.at(outputs.at(0)).shape), nset(outputs.size()),context(registers.at(outputs.at(0)).context()) {
+        : TtnsCoupledOperator(definitions,registers,outputs,outputs,batch) {}
+    TtnsCoupledOperator(const std::vector<TtnsInstruction::Term> &definitions,
+                        const std::vector<Tensor> &registers,const Shape &sources,const Shape &outputs,bool batch)
+        : shape(registers.at(outputs.at(0)).shape),nset(outputs.size()),nsource(sources.size()),
+          context(registers.at(outputs.at(0)).context()) {
         bank_shape=shape; bank_shape.insert(bank_shape.begin(),nset);
+        source_shape=shape;source_shape.insert(source_shape.begin(),nsource);
         for(const auto &def:definitions) {
-            if(def.target<0 || def.source<0 || size_t(std::max(def.target,def.source))>=nset)
+            if(def.target<0 || def.source<0 || size_t(def.target)>=nset || size_t(def.source)>=nsource)
                 throw std::invalid_argument("Multiset term set index");
-            if(def.inputs.empty() || def.inputs.back()!=outputs[def.source])
+            if(def.inputs.empty() || def.inputs.back()!=sources[def.source])
                 throw std::invalid_argument("Multiset term source register");
             std::vector<Tensor> inputs;
             for(auto id:def.inputs) inputs.push_back(registers.at(id));
@@ -321,7 +329,7 @@ struct TtnsCoupledOperator : Operator {
         check(cudaGetLastError(),"Multiset deterministic batch scatter");
     }
     Tensor apply(const Tensor &input) const override {
-        auto x=input.reshape(bank_shape);
+        auto x=input.reshape(source_shape);
         Tensor out(x.context(),bank_shape,DType::c128,true);
         if(has_batches) {
             for(auto &group:groups) {
@@ -468,9 +476,10 @@ __global__ static void square_weights(double *values, size_t n) {
     for(size_t i=blockIdx.x*blockDim.x+threadIdx.x;i<n;i+=size_t(blockDim.x)*gridDim.x)
         values[i]*=values[i];
 }
-Tensor TtnsEngine::root_populations(size_t nset) const {
+static Tensor root_population_values(const std::vector<Tensor> &registers,size_t nset,
+                                     const std::shared_ptr<Context> &context) {
     std::lock_guard<std::recursive_mutex> lock(context->mutex);
-    if(!nset || nset>nsites) throw std::invalid_argument("Multiset root count");
+    if(!nset || nset>registers.size()) throw std::invalid_argument("Multiset root count");
     Tensor values(context,{int64_t(nset)},DType::f64);
     if(context->device<0) {
         auto *out=static_cast<double*>(values.data());
@@ -498,6 +507,9 @@ Tensor TtnsEngine::root_populations(size_t nset) const {
     check(cudaGetLastError(),"Multiset population squares");
     return values;
 }
+Tensor TtnsEngine::root_populations(size_t nset) const {
+    return root_population_values(registers,nset,context);
+}
 Tensor TtnsEngine::observe(size_t count, const std::vector<TtnsInstruction> &ops, size_t output) const {
     std::lock_guard<std::recursive_mutex> lock(context->mutex);
     if(count<=nsites || output>=count) throw std::invalid_argument("observation registers");
@@ -520,4 +532,5 @@ Tensor TtnsEngine::observe(size_t count, const std::vector<TtnsInstruction> &ops
     if(!values[output].storage) throw std::invalid_argument("missing observation result");
     return values[output];
 }
+#include "ttns_sharded.inc"
 } // namespace reno

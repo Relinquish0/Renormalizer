@@ -58,4 +58,33 @@ struct TtnsEngine {
     Tensor observe(size_t count, const std::vector<TtnsInstruction> &, size_t output) const;
     Tensor root_populations(size_t nset) const;
 };
+struct TtnsDeviceExecutor;
+struct ShardedTtnsEngine {
+    std::vector<std::shared_ptr<Context>> contexts;
+    std::shared_ptr<Context> host_context;
+    std::vector<Tensor> registers;
+    std::vector<TtnsInstruction> program;
+    std::vector<int> owners,placement,last_use,peer_access;
+    std::vector<uint64_t> generations;
+    struct Remote { uint64_t generation=0; Tensor value; };
+    std::vector<std::map<int,Remote>> remote;
+    std::vector<TtnsWorkspace> workspaces;
+    std::vector<std::shared_ptr<TtnsSvdPool>> svd_pools;
+    std::vector<std::array<int,4>> trace;
+    size_t nsites,persistent,immutable_end;
+    int steps=0,krylov_cap=50,krylov_block_size=50,svd_workers=4;
+    bool reuse_workspace=true,batch_pairs=true,python_lanczos=true;
+    double krylov_rtol=1e-8,krylov_atol=1e-10;
+    mutable std::recursive_mutex mutex;
+    std::unique_ptr<TtnsDeviceExecutor> executor;
+    ShardedTtnsEngine(std::vector<Tensor>,size_t,size_t,size_t,std::vector<TtnsInstruction>,
+                     std::vector<std::shared_ptr<Context>>,std::vector<int>,std::vector<int>);
+    ~ShardedTtnsEngine();
+    Tensor on(int reg,int rank);
+    void publish(int reg,Tensor);
+    void fence() const;
+    void step(double);
+    std::vector<Tensor> export_sites() const;
+    Tensor root_populations(size_t) const;
+};
 } // namespace reno

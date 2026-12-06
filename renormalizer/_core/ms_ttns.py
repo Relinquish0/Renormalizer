@@ -203,6 +203,33 @@ class _MsCompiler(_Compiler):
         self.code = list(reversed(kept))
         return self.code
 
+    def register_sets(self):
+        """Logical ownership, independent of the physical CUDA ordinals."""
+        owners=[-1]*len(self.shapes)
+        for i in range(self.n):owners[i]=i%self.nset
+        for pair,(alpha,beta) in enumerate(self.operator.active_pairs_index):
+            for node in range(self.nn):owners[self.w(pair,node)]=alpha
+            for node in range(1,self.nn):
+                owners[self.up[pair,node]]=owners[self.down[pair,node]]=alpha
+        owners[self.identity]=owners[self.identity2]=0
+        for op in self.code:
+            if op['kind']=='svd_many':
+                for i,source in enumerate(op['inputs']):
+                    owners[op['outputs'][2*i]]=owners[op['outputs'][2*i+1]]=owners[source]
+            elif op['kind']!='coupled':
+                for dest in op['outputs']:
+                    if owners[dest]<0:owners[dest]=owners[op['inputs'][0]]
+            assert all(owners[i]>=0 for i in op['inputs']+op['outputs'])
+        return [max(0,owner) for owner in owners]
+
+
+class _ContextGroup:
+    def __init__(self,contexts):self.contexts=contexts
+    @property
+    def stats(self):
+        values=[c.stats for c in self.contexts]
+        return {key:sum(v[key] for v in values) for key in values[0]}
+
 
 class NativeMsTtns:
     """Resident compatible-layout, zero-QN, fixed-SVD Multiset single-site TDVP.
@@ -213,7 +240,8 @@ class NativeMsTtns:
     @classmethod
     def from_python(cls, state, operator, device=0, *, policy='python-ms-svd-v2', cache_bytes=2*1024**3,
                     reuse_workspace=True, strided_gemm=True, simplify_identity=True, batch_pairs=True,
-                    svd_workers=4, krylov_cap=24, krylov_block_size=50, krylov_rtol=1e-8, krylov_atol=1e-10):
+                    svd_workers=4, krylov_cap=24, krylov_block_size=50, krylov_rtol=1e-8, krylov_atol=1e-10,
+                    devices=None):
         from renormalizer.tn import MsTTNS, MsTTNO
         from renormalizer.utils import EvolveMethod
         if type(state) is not MsTTNS or type(operator) is not MsTTNO:
@@ -247,8 +275,23 @@ class NativeMsTtns:
         if policy=='python-ms-svd-v2' and not hasattr(core.TtnsEngine,'python_lanczos'):
             raise RuntimeError('Rebuild the C++ engine with dynamic reference Lanczos')
         out=cls();out._lock=threading.RLock();out.nset=state.nset;out.nn=len(state.node_list)
-        out.context=core.Context(device);out.context.set_cache_limit(int(cache_bytes))
-        out.context.strided_gemm=bool(strided_gemm)
+        if devices is None:placement=[int(device)]*state.nset
+        else:
+            pool=list(map(int,devices))
+            if not pool:raise ValueError('empty device placement')
+            if len(pool)==state.nset:placement=pool
+            elif len(set(pool))==len(pool) and len(pool)<=state.nset:
+                placement=[pool[min(i*len(pool)//state.nset,len(pool)-1)] for i in range(state.nset)]
+            else:raise ValueError('devices must be a unique GPU pool or one ordinal per electronic set')
+        unique=list(dict.fromkeys(placement));rank={d:i for i,d in enumerate(unique)}
+        if len(unique)>1 and any(d<0 for d in unique):
+            raise NotImplementedError('sharded sweep requires CUDA devices; use Python for mixed placement')
+        if len(unique)>1 and not hasattr(core,'ShardedTtnsEngine'):
+            raise RuntimeError('Rebuild the native engine with set-sharded sweep support')
+        out.contexts=[core.Context(d) for d in unique];out.placement=tuple(placement)
+        for context in out.contexts:
+            context.set_cache_limit(int(cache_bytes));context.strided_gemm=bool(strided_gemm)
+        out.context=out.contexts[0] if len(unique)==1 else _ContextGroup(out.contexts)
         out._templates=[c.metacopy() for c in state.ttns_list]
         out._config=copy.deepcopy(state.evolve_config)
         out._compress=copy.deepcopy(state.compress_config)
@@ -256,9 +299,16 @@ class NativeMsTtns:
         compiler=_MsCompiler(state,operator,simplify_identity=simplify_identity);program=compiler.compile()
         source=[c.node_list[i].tensor for i in range(out.nn) for c in state.ttns_list]
         source += compiler.operator_data
-        initial=[core.Tensor.from_numpy(np.asarray(x,dtype=np.complex128),out.context) for x in source]
-        initial.append(core.Tensor.from_numpy(np.ones((1,1,1),dtype=complex),out.context))
-        out.state=core.TtnsEngine(initial,compiler.n,len(compiler.shapes),compiler.persistent,program)
+        source.append(np.ones((1,1,1),dtype=complex))
+        owners=compiler.register_sets()
+        owner_ranks=[rank[placement[a]] for a in owners]
+        initial=[core.Tensor.from_numpy(np.asarray(x,dtype=np.complex128),out.contexts[owner_ranks[i]])
+                 for i,x in enumerate(source)]
+        if len(unique)==1:
+            out.state=core.TtnsEngine(initial,compiler.n,len(compiler.shapes),compiler.persistent,program)
+        else:
+            out.state=core.ShardedTtnsEngine(initial,compiler.n,len(compiler.shapes),compiler.persistent,program,
+                out.contexts,[rank[d] for d in placement],owner_ranks)
         out.state.reuse_workspace=bool(reuse_workspace);out.state.krylov_cap=int(krylov_cap)
         if hasattr(out.state,'python_lanczos'):
             # The old policy spelling remains an API alias, not an escape

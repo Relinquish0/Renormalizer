@@ -84,6 +84,36 @@ static Tensor from_cuda(py::object obj, std::shared_ptr<Context> context) {
     }
     return out;
 }
+static std::vector<TtnsInstruction> parse_ttns_program(py::list definitions) {
+    std::vector<TtnsInstruction> program;
+    auto plan=[](py::list value) {
+        std::vector<ReferenceStep> result;
+        for(auto item:value) {
+            auto s=py::cast<py::tuple>(item);
+            result.push_back({py::cast<int>(s[0]),py::cast<int>(s[1]),py::cast<Shape>(s[2]),
+                              py::cast<Shape>(s[3]),py::cast<Shape>(s[4])});
+        }
+        return result;
+    };
+    for(auto item:definitions) {
+        auto d=py::cast<py::dict>(item);TtnsInstruction op;
+        op.kind=py::cast<std::string>(d["kind"]);
+        op.inputs=py::cast<Shape>(d["inputs"]);op.outputs=py::cast<Shape>(d["outputs"]);
+        if(d.contains("shape"))op.shape=py::cast<Shape>(d["shape"]);
+        if(d.contains("permutation"))op.permutation=py::cast<Shape>(d["permutation"]);
+        if(d.contains("node"))op.node=py::cast<int>(d["node"]);
+        if(d.contains("sign"))op.sign=py::cast<int>(d["sign"]);
+        if(d.contains("plan"))op.plan=plan(py::cast<py::list>(d["plan"]));
+        if(d.contains("terms"))for(auto entry:py::cast<py::list>(d["terms"])) {
+            auto term=py::cast<py::dict>(entry);TtnsInstruction::Term t;
+            t.target=py::cast<int>(term["target"]);t.source=py::cast<int>(term["source"]);
+            t.inputs=py::cast<Shape>(term["inputs"]);t.plan=plan(py::cast<py::list>(term["plan"]));
+            op.terms.push_back(std::move(t));
+        }
+        program.push_back(std::move(op));
+    }
+    return program;
+}
 PYBIND11_MODULE(_engine, m) {
     m.doc() = "Owned tensor storage and native execution (no Python callbacks inside operators, "
               "Krylov or sweep).";
@@ -330,6 +360,27 @@ PYBIND11_MODULE(_engine, m) {
         .def("export_sites", &TtnsEngine::export_sites, py::call_guard<py::gil_scoped_release>())
         .def_readonly("steps", &TtnsEngine::steps)
         .def_property_readonly("trace", [](const TtnsEngine &e) { return e.trace; });
+    py::class_<ShardedTtnsEngine>(m,"ShardedTtnsEngine")
+        .def(py::init([](std::vector<Tensor> initial,size_t nodes,size_t count,size_t keep,py::list definitions,
+                        std::vector<std::shared_ptr<Context>> contexts,std::vector<int> placement,std::vector<int> owners) {
+            return std::make_unique<ShardedTtnsEngine>(std::move(initial),nodes,count,keep,
+                parse_ttns_program(definitions),std::move(contexts),std::move(placement),std::move(owners));
+        }))
+        .def("step",&ShardedTtnsEngine::step,py::call_guard<py::gil_scoped_release>())
+        .def("export_sites",&ShardedTtnsEngine::export_sites,py::call_guard<py::gil_scoped_release>())
+        .def("root_populations",&ShardedTtnsEngine::root_populations,py::call_guard<py::gil_scoped_release>())
+        .def_readwrite("reuse_workspace",&ShardedTtnsEngine::reuse_workspace)
+        .def_readwrite("batch_pairs",&ShardedTtnsEngine::batch_pairs)
+        .def_readwrite("svd_workers",&ShardedTtnsEngine::svd_workers)
+        .def_readwrite("python_lanczos",&ShardedTtnsEngine::python_lanczos)
+        .def_readwrite("krylov_cap",&ShardedTtnsEngine::krylov_cap)
+        .def_readwrite("krylov_block_size",&ShardedTtnsEngine::krylov_block_size)
+        .def_readwrite("krylov_rtol",&ShardedTtnsEngine::krylov_rtol)
+        .def_readwrite("krylov_atol",&ShardedTtnsEngine::krylov_atol)
+        .def_readonly("steps",&ShardedTtnsEngine::steps)
+        .def_readonly("placement",&ShardedTtnsEngine::placement)
+        .def_readonly("peer_access",&ShardedTtnsEngine::peer_access)
+        .def_property_readonly("trace",[](const ShardedTtnsEngine &e){return e.trace;});
     py::class_<GraphOperator, Operator, std::shared_ptr<GraphOperator>>(m, "GraphOperator")
         .def(py::init<std::vector<Tensor>, Shape, std::vector<Shape>, Shape,
                       std::vector<std::vector<int>>>())
