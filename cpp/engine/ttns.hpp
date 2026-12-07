@@ -96,6 +96,7 @@ struct ShardedTtnsEngine {
 std::pair<int,int> mpi_initialize();
 void mpi_finalize();
 void mpi_agree_error(std::string);
+std::string mpi_broadcast_string(std::string);
 struct MpiHostTtnsEngine {
     MPI_Comm comm=MPI_COMM_NULL;
     int rank=0,size=1,steps=0,svd_workers=1;
@@ -108,6 +109,7 @@ struct MpiHostTtnsEngine {
     std::vector<TtnsInstruction> program;
     std::vector<std::array<int,4>> trace;
     size_t nsites,immutable_end,halo_sent_bytes=0,halo_received_bytes=0;
+    size_t basis_peak_bytes=0,local_vector_peak_bytes=0,staged_constants_peak_bytes=0;
     TtnsWorkspace workspace;
     std::shared_ptr<TtnsSvdPool> svd_pool;
     mutable std::recursive_mutex mutex;

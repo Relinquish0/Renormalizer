@@ -7,6 +7,7 @@ MPI support is opt-in at build time. Normal MsTTNS.evolve stays available.
 import atexit
 import copy
 import threading
+import pickle
 import numpy as np
 from .engine import require
 from .ms_ttns import _MsCompiler
@@ -36,6 +37,15 @@ class NativeMpiMsTtns:
             message=repr(error)
         core=require();core.mpi_agree_error(message)
         out,initial,ids,shapes,sites,immutable,program,owners,placement,host,compute=prepared
+        # Only import-time metadata is broadcast. Numeric tensors stay owned.
+        # A single root plan also avoids hash-seed/tie-breaking differences in
+        # opt_einsum planning silently changing the inter-rank instruction order.
+        packet=b'';message=''
+        try:
+            if out.rank==0:packet=pickle.dumps((shapes,sites,immutable,program,owners,placement),protocol=4)
+        except Exception as error:message=repr(error)
+        core.mpi_agree_error(message)
+        shapes,sites,immutable,program,owners,placement=pickle.loads(core.mpi_broadcast_bytes(packet))
         out.state=core.MpiHostTtnsEngine(initial,ids,shapes,sites,immutable,program,owners,placement,host,compute)
         out.state.svd_workers=int(svd_workers);out.state.batch_pairs=bool(batch_pairs)
         return out

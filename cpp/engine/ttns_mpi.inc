@@ -29,6 +29,15 @@ void mpi_agree_error(std::string message) {
     MPI_Bcast(message.data(),length,MPI_CHAR,first,MPI_COMM_WORLD);
     throw std::runtime_error("MPI rank "+std::to_string(first)+": "+message);
 }
+std::string mpi_broadcast_string(std::string value) {
+    auto info=mpi_initialize();uint64_t n=info.first==0?value.size():0;
+    mpi_check(MPI_Bcast(&n,1,MPI_UINT64_T,0,MPI_COMM_WORLD),"MPI metadata size");
+    value.resize(n);
+    for(size_t offset=0;offset<n;) {
+        int count=int(std::min<uint64_t>(n-offset,64*1024*1024));
+        mpi_check(MPI_Bcast(value.data()+offset,count,MPI_BYTE,0,MPI_COMM_WORLD),"MPI metadata");offset+=count;
+    }return value;
+}
 void MpiHostTtnsEngine::checked(const std::function<void()> &work) {
     std::string message;
     try{work();}catch(const std::exception &error){message=error.what();}
@@ -53,12 +62,14 @@ MpiHostTtnsEngine::MpiHostTtnsEngine(std::vector<Tensor> initial,Shape ids,std::
     try {
         checked([&] {
             if(host_context->device!=-1 || owners.size()!=shapes.size() || ids.size()!=initial.size() ||
-               placement.empty() || nsites%placement.size() || immutable_end>shapes.size())
+               placement.empty() || !nsites || nsites%placement.size() || nsites>immutable_end || immutable_end>shapes.size())
                 throw std::invalid_argument("MPI host storage/layout mismatch");
             std::vector<int> counts(size);
             for(int r:placement){if(r<0 || r>=size)throw std::invalid_argument("MPI set placement");++counts[r];}
             if(std::find(counts.begin(),counts.end(),0)!=counts.end())throw std::invalid_argument("empty MPI shard");
             for(int r:owners)if(r<0 || r>=size)throw std::invalid_argument("MPI register owner");
+            for(size_t i=0;i<nsites;++i)if(owners[i]!=placement[i%placement.size()])
+                throw std::invalid_argument("MPI wavefunction ownership mismatch");
             for(size_t i=0;i<ids.size();++i) {
                 int id=ids[i];
                 if(id<0 || size_t(id)>=immutable_end || owners[id]!=rank || registers[id].storage ||
@@ -79,6 +90,8 @@ MpiHostTtnsEngine::MpiHostTtnsEngine(std::vector<Tensor> initial,Shape ids,std::
                     (size_t(id)>=nsites && size_t(id)<immutable_end))throw std::invalid_argument("MPI output id");
                 if(op.kind=="coupled") {
                     if(op.outputs.size()!=placement.size())throw std::invalid_argument("MPI coupled set count");
+                    for(size_t a=0;a<placement.size();++a)if(owners[op.outputs[a]]!=placement[a] ||
+                        shapes[op.outputs[a]]!=shapes[op.outputs[0]])throw std::invalid_argument("MPI coupled shape/owner");
                     for(const auto &term:op.terms)if(term.target<0 || term.source<0 ||
                         size_t(std::max(term.target,term.source))>=placement.size() || term.inputs.empty() ||
                         term.inputs.back()!=op.outputs[term.source])throw std::invalid_argument("MPI coupled term");
@@ -161,6 +174,8 @@ struct MpiHostHamiltonian {
             e.checked([&]{if(e.rank==target)constants[id]=host.to(e.compute_context);});
         }
         e.checked([&] {
+            size_t bytes=0;for(const auto &c:constants)bytes+=c.second.storage->capacity;
+            e.staged_constants_peak_bytes=std::max(e.staged_constants_peak_bytes,bytes);
             std::vector<Tensor> values;std::map<int,int> slots;Shape src,dst;
             auto bind=[&](int id,bool dynamic) {
                 if(!slots.count(id)){slots[id]=values.size();values.push_back(dynamic?set_view(bank,0,shape):constants.at(id));}
@@ -220,6 +235,7 @@ void MpiHostTtnsEngine::coupled(const TtnsInstruction &instruction,double dt) {
     Shape bank_shape=shape;bank_shape.insert(bank_shape.begin(),mine.size());Tensor bank;
     checked([&] {
         bank=Tensor(compute_context,bank_shape,DType::c128);
+        local_vector_peak_bytes=std::max(local_vector_peak_bytes,bank.storage->capacity);
         for(size_t i=0;i<mine.size();++i) {
             auto value=registers[instruction.outputs[mine[i]]].to(compute_context);
             auto dest=set_view(bank,i,shape);assign_scaled(dest,value,1);
@@ -234,7 +250,12 @@ void MpiHostTtnsEngine::coupled(const TtnsInstruction &instruction,double dt) {
     };
     double norm=global_norm(bank);checked([&]{if(!(norm>0) || !std::isfinite(norm))throw std::runtime_error("invalid global norm");});
     std::vector<Tensor> basis;std::vector<double> alpha,beta;Tensor previous,result;
-    checked([&]{basis.push_back(bank.scaled(1/norm));});int iterations=0;
+    auto append=[&](const Tensor &value,double scale) {
+        checked([&]{basis.push_back(value.scaled(scale));size_t bytes=0;
+            for(const auto &v:basis)bytes+=v.storage->capacity;
+            basis_peak_bytes=std::max(basis_peak_bytes,bytes);});
+    };
+    append(bank,1/norm);int iterations=0;
     for(size_t j=0;j<n;++j) {
         auto w=h.apply(basis[j]);double local=0,a=0;
         checked([&]{local=w.dot(basis[j]).real();});
@@ -256,7 +277,7 @@ void MpiHostTtnsEngine::coupled(const TtnsInstruction &instruction,double dt) {
             mpi_check(MPI_Allreduce(&good,&all,1,MPI_INT,MPI_MIN,comm),"MPI global convergence");
             if(all){result=std::move(value);iterations=j+1;break;}previous=std::move(value);
         }
-        checked([&]{basis.push_back(w.scaled(1/b));});
+        append(w,1/b);
     }
     checked([&] {
         if(!iterations || n>INT_MAX)throw std::runtime_error("invalid MPI Krylov result");

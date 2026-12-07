@@ -385,6 +385,13 @@ PYBIND11_MODULE(_engine, m) {
     m.def("mpi_initialize",&mpi_initialize,py::call_guard<py::gil_scoped_release>());
     m.def("mpi_finalize",&mpi_finalize,py::call_guard<py::gil_scoped_release>());
     m.def("mpi_agree_error",&mpi_agree_error,py::call_guard<py::gil_scoped_release>());
+    m.def("mpi_broadcast_bytes",[](py::bytes value) {
+        std::string packet=value;
+        {py::gil_scoped_release release;packet=mpi_broadcast_string(std::move(packet));}
+        return py::bytes(packet);
+    });
+    m.def("mpi_barrier",[] { if(MPI_Barrier(MPI_COMM_WORLD)!=MPI_SUCCESS)throw std::runtime_error("MPI barrier failed"); },
+          py::call_guard<py::gil_scoped_release>());
     py::class_<MpiHostTtnsEngine>(m,"MpiHostTtnsEngine")
         .def(py::init([](std::vector<Tensor> initial,Shape ids,std::vector<Shape> shapes,size_t sites,size_t immutable,
                         py::list definitions,std::vector<int> owners,std::vector<int> placement,
@@ -403,6 +410,9 @@ PYBIND11_MODULE(_engine, m) {
         .def_readonly("compute_context",&MpiHostTtnsEngine::compute_context)
         .def_readonly("halo_sent_bytes",&MpiHostTtnsEngine::halo_sent_bytes)
         .def_readonly("halo_received_bytes",&MpiHostTtnsEngine::halo_received_bytes)
+        .def_readonly("basis_peak_bytes",&MpiHostTtnsEngine::basis_peak_bytes)
+        .def_readonly("local_vector_peak_bytes",&MpiHostTtnsEngine::local_vector_peak_bytes)
+        .def_readonly("staged_constants_peak_bytes",&MpiHostTtnsEngine::staged_constants_peak_bytes)
         .def_readwrite("batch_pairs",&MpiHostTtnsEngine::batch_pairs)
         .def_readwrite("svd_workers",&MpiHostTtnsEngine::svd_workers)
         .def_readwrite("krylov_rtol",&MpiHostTtnsEngine::krylov_rtol)

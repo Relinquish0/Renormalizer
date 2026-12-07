@@ -16,11 +16,13 @@ def agree(work):
     except Exception as error:message=repr(error)
     core.mpi_agree_error(message)
 
-def exact_coupled(rollback=False):
+def exact_coupled(rollback=False,localized=False):
     nset=4;d=17;rng=np.random.default_rng(761)
     matrix=rng.normal(size=(nset*d,nset*d))+1j*rng.normal(size=(nset*d,nset*d))
     matrix=(matrix+matrix.conj().T)*3
     vector=rng.normal(size=nset*d)+1j*rng.normal(size=nset*d);vector/=np.linalg.norm(vector)
+    if localized:
+        vector[:2*d]=0;vector[3*d:]=0;vector/=np.linalg.norm(vector)
     places=[a*size//nset for a in range(nset)]
     arrays=[v for v in vector.reshape(nset,d)];owners=places.copy();terms=[]
     for a in range(nset):
@@ -53,9 +55,14 @@ def exact_coupled(rollback=False):
     try:engine.step(float('nan') if rank==size-1 else .1)
     except RuntimeError:failed=True
     assert failed
-    return dict(dynamic_depth=None if rollback else engine.trace[0][2],rollback=rollback)
+    if size>1:
+        failed=False
+        try:engine.step(.1 if rank==0 else .2)
+        except ValueError:failed=True
+        assert failed
+    return dict(dynamic_depth=None if rollback else engine.trace[0][2],rollback=rollback,localized=localized)
 
-results=[exact_coupled(),exact_coupled(True)]
+results=[exact_coupled(),exact_coupled(localized=True),exact_coupled(True)]
 from renormalizer import BasisSHO,Op
 from renormalizer.tn import BasisTree,TTNS,MsTTNS,MsTTNO
 from renormalizer.utils import EvolveConfig,EvolveMethod
@@ -71,6 +78,12 @@ for batch in [False,True]:
         terms[a][a]=[Op(r'b^\dagger b',i,.1*(i+a+1)) for i in range(4)]
         if a<3:terms[a][a+1]=terms[a+1][a]=Op('I',0,.07)
     operator=MsTTNO(tree,terms,nset=4)
+    if not batch:
+        if rank==size-1:state.coeff=2
+        failed=False
+        try:facade.NativeMpiMsTtns.from_python(state,operator,device=args.device)
+        except RuntimeError:failed=True
+        state.coeff=1;assert failed
     native=facade.NativeMpiMsTtns.from_python(state,operator,device=args.device,batch_pairs=batch)
     reference=NativeMsTtns.from_python(state,operator,device=args.device,batch_pairs=batch) if rank==0 else None
     dense=lambda s:np.concatenate([c.todense(order=bases).ravel() for c in s.ttns_list])
