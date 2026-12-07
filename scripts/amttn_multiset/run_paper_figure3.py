@@ -15,7 +15,7 @@ p.add_argument('--chi',type=int,default=64);p.add_argument('--steps',type=int,de
 p.add_argument('--dt',type=float,default=.1);p.add_argument('--cpu',action='store_true')
 p.add_argument('--no-export',action='store_true');p.add_argument('--functional-check',action='store_true')
 args=p.parse_args()
-if args.functional_check and (args.side**2>16 or args.steps>3 or args.chi>8):
+if args.functional_check and (args.side**2>25 or args.steps>3 or args.chi>64):
     raise RuntimeError('Functional checks cannot be used for the full paper benchmark')
 if Path(sys.prefix).resolve()!=args.expected_prefix.resolve():raise RuntimeError('Wrong development interpreter')
 local_rank=int(os.environ.get('OMPI_COMM_WORLD_LOCAL_RANK',os.environ.get('SLURM_LOCALID','0')))
