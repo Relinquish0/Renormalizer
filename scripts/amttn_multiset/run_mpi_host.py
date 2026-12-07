@@ -57,6 +57,12 @@ try:
     def build():
         global state,operator
         state,operator=model.build_reno(folder,spec,owned_sets=mine)
+        for a in mine:
+            for node in state.ttns_list[a].node_list:
+                base=node.tensor
+                while isinstance(base.base,np.ndarray):base=base.base
+                if base.nbytes>node.tensor.nbytes*len(mine):
+                    raise RuntimeError('Owned state view retains non-owned numeric storage')
     checked(build)
     native=facade.NativeMpiMsTtns.from_python(state,operator,device=0 if args.device=='gpu' else -1)
     state=operator=None;gc.collect()

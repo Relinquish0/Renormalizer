@@ -108,10 +108,14 @@ def build_reno(folder,spec,owned_sets=None):
         if item['children']:bank=np.expand_dims(bank,-2)
         for a in range(n):
             array=bank[a]
-            if owned_sets is not None and a not in owned_sets:
-                # Non-owned components provide shape/QN metadata to the global
-                # compiler only; their numeric data must never be imported.
-                array=np.broadcast_to(np.array(0j),array.shape)
+            if owned_sets is not None:
+                if a in owned_sets:
+                    # A view of bank[a] would keep every non-owned row of the
+                    # decompressed bank alive for the entire Python import.
+                    array=np.array(array,copy=True)
+                else:
+                    # Non-owned rows provide shape/QN metadata only.
+                    array=np.broadcast_to(np.array(0j),array.shape)
             banks[a].append(TreeNodeTensor(array,np.zeros((array.shape[-1],1),int)))
     components=[]
     for a,nodes in enumerate(banks):
