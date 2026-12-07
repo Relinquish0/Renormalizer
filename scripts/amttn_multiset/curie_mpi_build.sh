@@ -10,7 +10,7 @@ cmake -S "$SOURCE_REPO/cpp" -B "$ROOT/core-build" -DPython_EXECUTABLE="$PY" \
   -DMPI_CXX_COMPILER="$MPI_HOME/bin/mpicxx" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$ROOT/core-build" -j4
 cmake --install "$ROOT/core-build" --prefix "$ROOT/core-stage"
-git -C "$SOURCE_REPO" rev-parse HEAD >"$ROOT/core-stage/SOURCE_REVISION"
+echo "${RENO_BUILD_REVISION:?Pass the source revision from the login node}" >"$ROOT/core-stage/SOURCE_REVISION"
 engine=$(find "$ROOT/core-stage/renormalizer/_core" -name '_engine*.so' -print -quit)
 for ranks in 1 2 4;do
   "$PY" "$DEV_REPO/scripts/verify_environment.py" --expected-prefix "$DEV_PREFIX"

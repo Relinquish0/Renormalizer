@@ -4,12 +4,10 @@ source /curie-home/zengjj/renormalizer-cpp-audit/amttn-mpi-host-20261207/curie_m
 "$PY" "$DEV_REPO/scripts/verify_environment.py" --expected-prefix "$DEV_PREFIX"
 sha256sum -c "$ROOT/CPU_VALIDATED_ENGINE.sha256"
 base="$ROOT/results/$SLURM_JOB_ID";mkdir -p "$base"
-revision=$(git -C "$SOURCE_REPO" rev-parse HEAD)
+revision=${RENO_GPU_DRIVER_REVISION:?Pass a frozen driver revision from the login node}
 build_revision=$(cat "$ROOT/core-stage/SOURCE_REVISION")
-git -C "$SOURCE_REPO" diff --quiet "$build_revision" "$revision" -- cpp
-mkdir -p "$base/source"
-git -C "$SOURCE_REPO" archive "$revision" | tar -x -C "$base/source"
-SOURCE_REPO="$base/source"
+SOURCE_REPO="$ROOT/frozen-source/$revision"
+test -f "$SOURCE_REPO/scripts/amttn_multiset/run_mpi_host.py"
 library=$(find "$ROOT/core-stage/renormalizer/_core" -name '_engine*.so' -print -quit)
 engine="$base/$(basename "$library")";cp "$library" "$engine"
 echo "$revision" >"$ROOT/SOURCE_REVISION";echo "$build_revision" >"$base/CORE_SOURCE_REVISION"
