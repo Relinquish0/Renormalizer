@@ -39,8 +39,8 @@ std::string mpi_broadcast_string(std::string value) {
     }return value;
 }
 void MpiHostTtnsEngine::checked(const std::function<void()> &work) {
-    std::string message;
-    try{work();}catch(const std::exception &error){message=error.what();}
+    std::string message=pending_error;
+    try{if(message.empty())work();}catch(const std::exception &error){message=error.what();}
     catch(...){message="unknown local exception";}
     int local=message.empty()?size:rank,first=size;
     mpi_check(MPI_Allreduce(&local,&first,1,MPI_INT,MPI_MIN,comm),"MPI error agreement");
@@ -289,6 +289,7 @@ void MpiHostTtnsEngine::coupled(const TtnsInstruction &instruction,double dt) {
 }
 void MpiHostTtnsEngine::step(double dt) {
     std::lock_guard<std::recursive_mutex> lock(mutex);
+    pending_error.clear();
     checked([&]{if(!std::isfinite(dt) || dt==0 || krylov_rtol<0 || krylov_atol<0 ||
         !std::isfinite(krylov_rtol) || !std::isfinite(krylov_atol) || svd_workers<1)throw std::invalid_argument("MPI timestep/settings");});
     double settings[3]={dt,krylov_rtol,krylov_atol},low[3],high[3];
@@ -315,10 +316,8 @@ void MpiHostTtnsEngine::step(double dt) {
                     }
                 });
             } else {
-                int dest=op.outputs[0],target=owners[dest];std::vector<Tensor> host_input;
-                for(auto id:op.inputs)host_input.push_back(fetch(id,target));
-                checked([&] {
-                    if(rank!=target)return;
+                int dest=op.outputs[0],target=owners[dest];
+                auto execute=[&](const std::vector<Tensor> &host_input) {
                     Tensor value;
                     if(op.kind=="transform") {
                         value=op.permutation.empty()?host_input[0]:host_input[0].transpose(op.permutation);
@@ -329,13 +328,29 @@ void MpiHostTtnsEngine::step(double dt) {
                         value=value.to(host_context);
                     }
                     publish(dest,std::move(value));
-                });
+                };
+                bool remote_input=false;for(auto id:op.inputs)remote_input=remote_input || owners[id]!=target;
+                if(remote_input) {
+                    std::vector<Tensor> input;for(auto id:op.inputs)input.push_back(fetch(id,target));
+                    checked([&]{if(rank==target)execute(input);});
+                } else if(rank==target && pending_error.empty()) {
+                    // Independent owned-row updates run concurrently on MPI
+                    // peers. Latch local failures until the next common
+                    // transfer/solve boundary; never strand a peer in MPI.
+                    try {
+                        std::vector<Tensor> input;
+                        for(auto id:op.inputs){if(!registers[id].storage)throw std::runtime_error("missing local register");input.push_back(registers[id]);}
+                        execute(input);
+                    } catch(const std::exception &error){pending_error=error.what();}
+                    catch(...){pending_error="unknown local instruction error";}
+                }
             }
             for(auto id:op.inputs)if(size_t(id)>=immutable_end && last_use[id]==int(pc))registers[id]=Tensor();
         }
         checked([&]{compute_context->synchronize();});
         for(size_t i=immutable_end;i<registers.size();++i)registers[i]=Tensor();++steps;
     } catch(const std::exception &error) {
+        pending_error.clear();
         for(size_t i=0;i<nsites;++i)registers[i]=backup[i];
         for(size_t i=immutable_end;i<registers.size();++i)registers[i]=Tensor();trace.resize(trace_start);
         throw std::runtime_error("MPI host sweep instruction="+std::to_string(pc)+": "+error.what());

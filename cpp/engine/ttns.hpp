@@ -110,6 +110,7 @@ struct MpiHostTtnsEngine {
     std::vector<std::array<int,4>> trace;
     size_t nsites,immutable_end,halo_sent_bytes=0,halo_received_bytes=0;
     size_t basis_peak_bytes=0,local_vector_peak_bytes=0,staged_constants_peak_bytes=0;
+    std::string pending_error;
     TtnsWorkspace workspace;
     std::shared_ptr<TtnsSvdPool> svd_pool;
     mutable std::recursive_mutex mutex;
