@@ -13,7 +13,7 @@ cmake --install "$ROOT/core-build" --prefix "$ROOT/core-stage"
 engine=$(find "$ROOT/core-stage/renormalizer/_core" -name '_engine*.so' -print -quit)
 for ranks in 1 2 4;do
   "$PY" "$DEV_REPO/scripts/verify_environment.py" --expected-prefix "$DEV_PREFIX"
-  timeout 180 mpirun --bind-to core -np "$ranks" "$PY" -u \
+  timeout 180 mpirun --oversubscribe --bind-to none -np "$ranks" "$PY" -u \
     "$SOURCE_REPO/scripts/amttn_multiset/check_mpi_host.py" --repo "$SOURCE_REPO" \
     --engine "$engine" --device -1 >"$ROOT/check-cpu-$ranks-$SLURM_JOB_ID.log" 2>&1
 done

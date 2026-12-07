@@ -28,6 +28,20 @@ class NativeMpiMsTtns:
     @classmethod
     def from_python(cls, state, operator, device=0, *, cache_bytes=256*1024**2,
                     svd_workers=1, batch_pairs=True):
+        initialize();prepared=None;message=''
+        try:
+            prepared=cls._prepare(state,operator,device,cache_bytes=cache_bytes,
+                                  svd_workers=svd_workers,batch_pairs=batch_pairs)
+        except Exception as error:
+            message=repr(error)
+        core=require();core.mpi_agree_error(message)
+        out,initial,ids,shapes,sites,immutable,program,owners,placement,host,compute=prepared
+        out.state=core.MpiHostTtnsEngine(initial,ids,shapes,sites,immutable,program,owners,placement,host,compute)
+        out.state.svd_workers=int(svd_workers);out.state.batch_pairs=bool(batch_pairs)
+        return out
+
+    @classmethod
+    def _prepare(cls, state, operator, device, *, cache_bytes, svd_workers, batch_pairs):
         from renormalizer.tn import MsTTNS, MsTTNO
         from renormalizer.utils import EvolveMethod
         rank, size = initialize()
@@ -40,6 +54,9 @@ class NativeMpiMsTtns:
         if cache_bytes < 0 or svd_workers < 1:
             raise ValueError('Invalid cache or SVD worker configuration')
         state._require_common_layout()
+        parents=lambda tree:[-1 if n.parent is None else tree.node_idx[n.parent] for n in tree.node_list]
+        if any(parents(op)!=parents(state) for op in operator.active_pair_ttnos):
+            raise ValueError('MPI state/operator topology differs')
         if state.coeff != 1 or any(np.any(b.sigmaqn) for bn in state.basis.node_list for b in bn.basis_sets):
             raise NotImplementedError('MPI core currently requires zero physical QN and unit coefficients')
         placement = [min(a*size//state.nset, size-1) for a in range(state.nset)]
@@ -52,6 +69,8 @@ class NativeMpiMsTtns:
         sources = [c.node_list[i].tensor for i in range(len(state.node_list)) for c in state.ttns_list]
         sources += compiler.operator_data
         sources.append(np.ones((1,1,1), dtype=complex))
+        if any(np.asarray(x).dtype not in (np.dtype('float64'),np.dtype('complex128')) for x in sources):
+            raise TypeError('MPI core requires float64/complex128 input')
         owners = [placement[a] for a in compiler.register_sets()]
         core = require(); host = core.Context(-1); host.set_cache_limit(64*1024**2)
         compute = core.Context(device); compute.set_cache_limit(int(cache_bytes)); compute.strided_gemm=True
@@ -62,16 +81,18 @@ class NativeMpiMsTtns:
         out._templates=[c.metacopy() for c in state.ttns_list]
         out._qns=[[n.qn.copy() for n in c.node_list] for c in state.ttns_list]
         out._config=copy.deepcopy(state.evolve_config);out._compress=copy.deepcopy(state.compress_config)
-        out.state=core.MpiHostTtnsEngine(initial, ids, compiler.shapes, compiler.n, len(sources),
-            program, owners, placement, host, compute)
-        out.state.svd_workers=int(svd_workers);out.state.batch_pairs=bool(batch_pairs)
         out.host_context=host;out.compute_context=compute
-        return out
+        return out,initial,ids,compiler.shapes,compiler.n,len(sources),program,owners,placement,host,compute
 
     def step(self, dt):
         # Validation is collective in C++, so a bad argument on just one rank
         # is propagated to every rank and cannot strand peers in a collective.
-        with self._lock: self.state.step(float(dt))
+        with self._lock:
+            value=0.;message=''
+            try:value=float(dt)
+            except Exception as error:message=repr(error)
+            require().mpi_agree_error(message)
+            self.state.step(value)
 
     def populations(self):
         with self._lock: return self.state.populations().to_numpy()
