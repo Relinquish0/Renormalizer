@@ -2,7 +2,7 @@ ROOT=/curie-home/zengjj/renormalizer-cpp-audit/amttn-set-sharded-a100-20261207
 REPO=/curie-home/zengjj/Renormalizer-cpp
 DEV_PREFIX=/curie-home/zengjj/.conda/envs/renormalizer-cpp
 PY=$DEV_PREFIX/bin/python
-export CUDA_HOME=/usr/local/cuda-12.4 CUDA_PATH=/usr/local/cuda-12.4 MKLROOT=$DEV_PREFIX
+export CUDA_HOME=/software/devtools/nvidia/cuda-12.4.1 CUDA_PATH=/software/devtools/nvidia/cuda-12.4.1 MKLROOT=$DEV_PREFIX
 export PATH="$CUDA_HOME/bin:$DEV_PREFIX/bin:$PATH"
 export LD_LIBRARY_PATH="$CUDA_HOME/lib64:$DEV_PREFIX/lib:${LD_LIBRARY_PATH:-}"
 export LD_PRELOAD="$DEV_PREFIX/lib/libstdc++.so.6"
