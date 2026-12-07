@@ -11,7 +11,7 @@ args=p.parse_args()
 if args.device>=0:
     local=int(os.environ.get('OMPI_COMM_WORLD_LOCAL_RANK','0'))
     devices=os.environ['CUDA_VISIBLE_DEVICES'].split(',')
-    os.environ['CUDA_VISIBLE_DEVICES']=devices[local];os.environ['RENO_GPU']='0'
+    os.environ['CUDA_VISIBLE_DEVICES']=devices[0 if len(devices)==1 else local];os.environ['RENO_GPU']='0'
 core,facade=load(args.engine,args.repo);rank,size=facade.initialize()
 assert size in (1,2,4)
 

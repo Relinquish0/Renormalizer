@@ -17,6 +17,7 @@ for name,count in [('one',1),('four',4)]:
     root=values[0];runs[name]=(folder,values)
     if any(v['status']!='completed' or v['ranks']!=count for v in values):errors.append(name+': incomplete')
     if sorted(a for v in values for a in v['owned_sets'])!=list(range(n)):errors.append(name+': ownership')
+    if not args.cpu and len({v['gpu_bus'] for v in values})!=count:errors.append(name+': MPI ranks share a physical GPU')
     for value in values:
         if not value.get('python_numeric_guard'):errors.append(name+': Python numerical guard')
         if value['trace_order_sha256']!=root['trace_order_sha256']:errors.append(name+': trace agreement')

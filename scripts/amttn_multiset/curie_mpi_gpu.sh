@@ -25,6 +25,13 @@ for ranks in 1 4;do
     "$SOURCE_REPO/scripts/amttn_multiset/check_mpi_host.py" --repo "$SOURCE_REPO" --engine "$engine" --device 0 \
     >"$base/check-$ranks.log" 2>&1
 done
+"$PY" - "$base/check-4.log" <<'PY'
+import json,sys
+from pathlib import Path
+rows=[json.loads(s) for s in Path(sys.argv[1]).read_text().splitlines() if s.startswith('{"rank":')]
+assert len(rows)==4 and all(v['passed'] for v in rows)
+assert len({v['gpu_bus'] for v in rows})==4, 'MPI ranks must use distinct physical GPUs'
+PY
 failures=0
 for ranks in 4 1;do
   name=four;if [[ $ranks == 1 ]];then name=one;fi

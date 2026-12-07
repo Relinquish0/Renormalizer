@@ -12,8 +12,9 @@ args=p.parse_args()
 local_rank=int(os.environ.get('OMPI_COMM_WORLD_LOCAL_RANK','0'))
 if args.device=='gpu':
     visible=os.environ.get('CUDA_VISIBLE_DEVICES','').split(',')
-    if local_rank>=len(visible) or not visible[local_rank]:raise RuntimeError('One distinct allocated GPU is required per MPI rank')
-    os.environ['CUDA_VISIBLE_DEVICES']=visible[local_rank];os.environ['RENO_GPU']='0'
+    slot=0 if len(visible)==1 else local_rank
+    if slot>=len(visible) or not visible[slot]:raise RuntimeError('One distinct allocated GPU is required per MPI rank')
+    os.environ['CUDA_VISIBLE_DEVICES']=visible[slot];os.environ['RENO_GPU']='0'
 else:os.environ['CUDA_VISIBLE_DEVICES']=''
 cpus=sorted(os.sched_getaffinity(0));os.sched_setaffinity(0,{cpus[local_rank%len(cpus)]})
 from mpi_loader import load
