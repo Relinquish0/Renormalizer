@@ -99,7 +99,14 @@ try:
     report['energy_offset']=float(job.ms_model._energy_offset)
     report['initial_dtype']=str(job.latest_mps.msmps[owned[0]].dtype)
     report['setup_seconds']=comm.allreduce(time.perf_counter()-start,op=MPI.MAX)
-    native=None;precision_import=0.
+    native=None;precision_import=0.;reference_trace=[]
+    sequence=[]
+    for site in reversed(range(n)):
+        sequence.append((site,1))
+        if site:sequence.append((site-1,-1))
+    for site in range(n):
+        sequence.append((site,1))
+        if site<n-1:sequence.append((site,-1))
     if args.mode=='cpp':
         native=native_class.from_reference(job.latest_mps,job.ms_model,comm,device=-1 if args.cpu else 0,consume=True)
         report['compile_seconds']=comm.allreduce(native.compile_seconds,op=MPI.MAX)
@@ -112,6 +119,17 @@ try:
         mm.expm_krylov=forbidden
         if not args.cpu:cp.linalg.qr=forbidden
         report['python_numeric_guard']=True
+    else:
+        from renormalizer.multiset import multiset_model as mm
+        original_expm=mm.expm_krylov
+        def recording_expm(operator,dt,value,*positional,**keywords):
+            result,iterations=original_expm(operator,dt,value,*positional,**keywords)
+            site,sign=sequence[len(reference_trace)%len(sequence)]
+            if (complex(dt).imag<0)!=(sign==1):raise RuntimeError('Reference sweep direction differs from paper protocol')
+            total=int(value.size)*n//len(owned) if size>1 else int(value.size)
+            reference_trace.append((site,total,int(iterations),sign))
+            return result,iterations
+        mm.expm_krylov=recording_expm
     if sampler:sampler.set_phase('evolution')
     report['status']='evolving';agree(save);comm.Barrier();begin=time.perf_counter()
     initial=np.eye(n)[cfg.initial_site]
@@ -137,6 +155,11 @@ try:
         report['basis_peak_capacity_bytes']=native.state.basis_peak_bytes;report['trace_count']=len(native.trace)
         trace=native.trace.copy();trace[:,0]=native.nn-1-trace[:,0]
         report['trace_order_sha256']=hashlib.sha256(trace[:,[0,1,3]].astype('<i8').tobytes()).hexdigest()
+    else:
+        trace=np.asarray(reference_trace,dtype=np.int64).reshape(-1,4)
+        report['trace_count']=len(trace)
+        report['trace_order_sha256']=hashlib.sha256(trace[:,[0,1,3]].astype('<i8').tobytes()).hexdigest()
+    report['max_krylov']=int(trace[:,2].max())
     report['status']='exporting'
     if sampler:sampler.set_phase('export')
     agree(save)
