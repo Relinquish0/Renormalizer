@@ -1,6 +1,10 @@
 #pragma once
 #include "core.hpp"
 #include <array>
+#include <functional>
+#ifdef RENO_MPI_ENGINE
+#include <mpi.h>
+#endif
 
 namespace reno {
 // An import-time compiled tree program. No Python objects/callbacks are retained.
@@ -87,4 +91,38 @@ struct ShardedTtnsEngine {
     std::vector<Tensor> export_sites() const;
     Tensor root_populations(size_t) const;
 };
+#ifdef RENO_MPI_ENGINE
+// Owned registers stay on the host; compute tensors last one local solve.
+std::pair<int,int> mpi_initialize();
+void mpi_finalize();
+void mpi_agree_error(std::string);
+struct MpiHostTtnsEngine {
+    MPI_Comm comm=MPI_COMM_NULL;
+    int rank=0,size=1,steps=0,svd_workers=1;
+    double krylov_rtol=1e-8,krylov_atol=1e-10;
+    bool batch_pairs=true;
+    std::shared_ptr<Context> host_context,compute_context;
+    std::vector<Tensor> registers;
+    std::vector<Shape> shapes;
+    std::vector<int> owners,placement,last_use;
+    std::vector<TtnsInstruction> program;
+    std::vector<std::array<int,4>> trace;
+    size_t nsites,immutable_end,halo_sent_bytes=0,halo_received_bytes=0;
+    TtnsWorkspace workspace;
+    std::shared_ptr<TtnsSvdPool> svd_pool;
+    mutable std::recursive_mutex mutex;
+    MpiHostTtnsEngine(std::vector<Tensor>,Shape,std::vector<Shape>,size_t,size_t,
+                     std::vector<TtnsInstruction>,std::vector<int>,std::vector<int>,
+                     std::shared_ptr<Context>,std::shared_ptr<Context>);
+    ~MpiHostTtnsEngine();
+    void checked(const std::function<void()> &);
+    Tensor fetch(int,int);
+    void publish(int,Tensor);
+    void coupled(const TtnsInstruction&,double);
+    void step(double);
+    Tensor populations();
+    std::vector<Tensor> export_sites();
+    std::vector<std::pair<int,Tensor>> export_owned_sites() const;
+};
+#endif
 } // namespace reno

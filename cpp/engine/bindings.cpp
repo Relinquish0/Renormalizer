@@ -381,6 +381,34 @@ PYBIND11_MODULE(_engine, m) {
         .def_readonly("placement",&ShardedTtnsEngine::placement)
         .def_readonly("peer_access",&ShardedTtnsEngine::peer_access)
         .def_property_readonly("trace",[](const ShardedTtnsEngine &e){return e.trace;});
+#ifdef RENO_MPI_ENGINE
+    m.def("mpi_initialize",&mpi_initialize,py::call_guard<py::gil_scoped_release>());
+    m.def("mpi_finalize",&mpi_finalize,py::call_guard<py::gil_scoped_release>());
+    m.def("mpi_agree_error",&mpi_agree_error,py::call_guard<py::gil_scoped_release>());
+    py::class_<MpiHostTtnsEngine>(m,"MpiHostTtnsEngine")
+        .def(py::init([](std::vector<Tensor> initial,Shape ids,std::vector<Shape> shapes,size_t sites,size_t immutable,
+                        py::list definitions,std::vector<int> owners,std::vector<int> placement,
+                        std::shared_ptr<Context> host,std::shared_ptr<Context> compute) {
+            auto program=parse_ttns_program(definitions);py::gil_scoped_release release;
+            return std::make_unique<MpiHostTtnsEngine>(std::move(initial),std::move(ids),std::move(shapes),sites,immutable,
+                std::move(program),std::move(owners),std::move(placement),std::move(host),std::move(compute));
+        }))
+        .def("step",&MpiHostTtnsEngine::step,py::call_guard<py::gil_scoped_release>())
+        .def("populations",&MpiHostTtnsEngine::populations,py::call_guard<py::gil_scoped_release>())
+        .def("export_sites",&MpiHostTtnsEngine::export_sites,py::call_guard<py::gil_scoped_release>())
+        .def("export_owned_sites",&MpiHostTtnsEngine::export_owned_sites,py::call_guard<py::gil_scoped_release>())
+        .def_readonly("rank",&MpiHostTtnsEngine::rank).def_readonly("size",&MpiHostTtnsEngine::size)
+        .def_readonly("steps",&MpiHostTtnsEngine::steps)
+        .def_readonly("host_context",&MpiHostTtnsEngine::host_context)
+        .def_readonly("compute_context",&MpiHostTtnsEngine::compute_context)
+        .def_readonly("halo_sent_bytes",&MpiHostTtnsEngine::halo_sent_bytes)
+        .def_readonly("halo_received_bytes",&MpiHostTtnsEngine::halo_received_bytes)
+        .def_readwrite("batch_pairs",&MpiHostTtnsEngine::batch_pairs)
+        .def_readwrite("svd_workers",&MpiHostTtnsEngine::svd_workers)
+        .def_readwrite("krylov_rtol",&MpiHostTtnsEngine::krylov_rtol)
+        .def_readwrite("krylov_atol",&MpiHostTtnsEngine::krylov_atol)
+        .def_property_readonly("trace",[](const MpiHostTtnsEngine &e){return e.trace;});
+#endif
     py::class_<GraphOperator, Operator, std::shared_ptr<GraphOperator>>(m, "GraphOperator")
         .def(py::init<std::vector<Tensor>, Shape, std::vector<Shape>, Shape,
                       std::vector<std::vector<int>>>())

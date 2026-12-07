@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+source /curie-home/zengjj/renormalizer-cpp-audit/amttn-mpi-host-20261207/curie_mpi_env.sh
+export CUDA_VISIBLE_DEVICES=''
+"$PY" "$DEV_REPO/scripts/verify_environment.py" --expected-prefix "$DEV_PREFIX"
+cmake -S "$SOURCE_REPO/cpp" -B "$ROOT/core-build" -DPython_EXECUTABLE="$PY" \
+  -DRENO_BUILD_CUDA_ENGINE=ON -DRENO_BUILD_MPI_ENGINE=ON \
+  -DRENO_BLAS_LIBRARY="$DEV_PREFIX/lib/libmkl_rt.so" \
+  -DCMAKE_CUDA_COMPILER="$CUDA_HOME/bin/nvcc" '-DCMAKE_CUDA_ARCHITECTURES=70;80' \
+  -DMPI_CXX_COMPILER="$MPI_HOME/bin/mpicxx" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$ROOT/core-build" -j4
+cmake --install "$ROOT/core-build" --prefix "$ROOT/core-stage"
+engine=$(find "$ROOT/core-stage/renormalizer/_core" -name '_engine*.so' -print -quit)
+for ranks in 1 2 4;do
+  "$PY" "$DEV_REPO/scripts/verify_environment.py" --expected-prefix "$DEV_PREFIX"
+  timeout 180 mpirun --bind-to core -np "$ranks" "$PY" -u \
+    "$SOURCE_REPO/scripts/amttn_multiset/check_mpi_host.py" --repo "$SOURCE_REPO" \
+    --engine "$engine" --device -1 >"$ROOT/check-cpu-$ranks-$SLURM_JOB_ID.log" 2>&1
+done

@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <functional>
 #include <thread>
+#include <set>
 
 namespace reno {
 extern "C" {
@@ -534,4 +535,7 @@ Tensor TtnsEngine::observe(size_t count, const std::vector<TtnsInstruction> &ops
     return values[output];
 }
 #include "ttns_sharded.inc"
+#ifdef RENO_MPI_ENGINE
+#include "ttns_mpi.inc"
+#endif
 } // namespace reno
