@@ -8,6 +8,7 @@ p.add_argument('--repo',type=Path,required=True);p.add_argument('--initial-root'
 p.add_argument('--output',type=Path,required=True);p.add_argument('--chi',type=int,required=True)
 p.add_argument('--steps',type=int,default=5);p.add_argument('--device',choices=['cpu','gpu'],default='gpu')
 p.add_argument('--n',type=int,default=25);p.add_argument('--d',type=int,default=128)
+p.add_argument('--svd-workers',type=int,default=4)
 args=p.parse_args()
 local_rank=int(os.environ.get('OMPI_COMM_WORLD_LOCAL_RANK','0'))
 if args.device=='gpu':
@@ -34,7 +35,7 @@ report=dict(status='setup',rank=rank,ranks=size,mode='native-mpi-host',chi=args.
     initial_sha256=model.digest(folder/'metadata.json'),engine_sha256=model.digest(args.engine),
     driver_sha256=model.digest(__file__),model_sha256=model.digest(model.__file__),
     affinity=sorted(os.sched_getaffinity(0)),placement=placement,owned_sets=sorted(mine),
-    policy='python-ms-svd-v2',svd='thin gesvd O/S on GPU; gesdd on CPU',svd_workers=1,
+    policy='python-ms-svd-v2',svd='thin gesvd O/S on GPU; gesdd on CPU',svd_workers=args.svd_workers,
     convergence=dict(kind='global-python-dynamic-allclose',rtol=1e-8,atol=1e-10,breakdown='100*n_global*eps'),
     startup='ten logarithmic substeps at first physical step',sweeps=0,population=[],rmsd=[],
     evolution_seconds=[],observation_seconds=[],output_seconds=[])
@@ -64,7 +65,7 @@ try:
                 if base.nbytes>node.tensor.nbytes*len(mine):
                     raise RuntimeError('Owned state view retains non-owned numeric storage')
     checked(build)
-    native=facade.NativeMpiMsTtns.from_python(state,operator,device=0 if args.device=='gpu' else -1)
+    native=facade.NativeMpiMsTtns.from_python(state,operator,device=0 if args.device=='gpu' else -1,svd_workers=args.svd_workers)
     state=operator=None;gc.collect()
     if args.device=='gpu':cp.get_default_memory_pool().free_all_blocks()
     native.compute_context.synchronize();core.mpi_barrier();report['setup_seconds']=perf_counter()-start

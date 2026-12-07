@@ -28,7 +28,7 @@ def initialize():
 class NativeMpiMsTtns:
     @classmethod
     def from_python(cls, state, operator, device=0, *, cache_bytes=256*1024**2,
-                    svd_workers=1, batch_pairs=True):
+                    svd_workers=4, batch_pairs=True):
         initialize();prepared=None;message=''
         try:
             prepared=cls._prepare(state,operator,device,cache_bytes=cache_bytes,
