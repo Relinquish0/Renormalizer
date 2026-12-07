@@ -23,6 +23,7 @@ struct TtnsInstruction {
 // Scratch never aliases an exported state or a returned solver result.
 struct TtnsWorkspace {
     Tensor svd_work, svd_s;
+    Tensor qr_work,qr_tau;
     std::unique_ptr<Storage> svd_info;
     std::map<std::pair<int, int>, int> svd_sizes;
     std::vector<Tensor> basis;
@@ -32,6 +33,7 @@ std::pair<Tensor, Tensor> svd_split_reusing(const Tensor &, TtnsWorkspace *);
 struct TtnsSvdPool;
 std::vector<std::pair<Tensor,Tensor>> svd_split_many(const std::vector<Tensor>&,
     std::shared_ptr<TtnsSvdPool>&,int,TtnsWorkspace*);
+std::vector<std::pair<Tensor,Tensor>> qr_split_many(const std::vector<Tensor>&,TtnsWorkspace&);
 KrylovResult matched_krylov(const Operator &, const Tensor &, double tau,
                            double rtol = 1e-10, double atol = 1e-12, int cap = 12);
 struct TtnsEngine {
@@ -102,6 +104,10 @@ struct MpiHostTtnsEngine {
     int rank=0,size=1,steps=0,svd_workers=1;
     double krylov_rtol=1e-8,krylov_atol=1e-10;
     bool batch_pairs=true;
+    bool cache_environments=false,environment_valid=false,transactional=true,normalize_roots=false,failed=false;
+    size_t persistent_env_end=0;
+    int basis_chunk_size=0;
+    double hamiltonian_shift=0;
     std::shared_ptr<Context> host_context,compute_context;
     std::vector<Tensor> registers;
     std::vector<Shape> shapes;

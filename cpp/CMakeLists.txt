@@ -26,7 +26,7 @@ if(RENO_BUILD_CUDA_ENGINE)
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
     find_package(Threads REQUIRED)
-    pybind11_add_module(_engine MODULE engine/bindings.cpp engine/tensor.cu engine/algorithms.cpp engine/reference.cu engine/ttns.cu engine/ttns_svd.cu)
+    pybind11_add_module(_engine MODULE engine/bindings.cpp engine/tensor.cu engine/algorithms.cpp engine/reference.cu engine/ttns.cu engine/ttns_svd.cu engine/ttns_qr.cu)
     option(RENO_REFERENCE_ARITHMETIC "Build optional CuPy 12.3 arithmetic compatibility adapter" OFF)
     if(RENO_REFERENCE_ARITHMETIC)
         execute_process(COMMAND "${Python_EXECUTABLE}" -c "import importlib.util,pathlib; print(pathlib.Path(importlib.util.find_spec('cupy').origin).parent/'_core'/'include')"

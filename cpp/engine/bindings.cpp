@@ -293,6 +293,9 @@ PYBIND11_MODULE(_engine, m) {
         });
     py::class_<Operator, std::shared_ptr<Operator>>(m, "Operator");
     m.def("svd_split", &svd_split, py::call_guard<py::gil_scoped_release>());
+    m.def("qr_split_many",[](const std::vector<Tensor> &values) {
+        TtnsWorkspace workspace;py::gil_scoped_release release;return qr_split_many(values,workspace);
+    });
     m.def("matched_krylov", [](const Operator &op, const Tensor &x, double tau) {
         KrylovResult result;
         { py::gil_scoped_release release; result=matched_krylov(op,x,tau); }
@@ -417,6 +420,12 @@ PYBIND11_MODULE(_engine, m) {
         .def_readwrite("svd_workers",&MpiHostTtnsEngine::svd_workers)
         .def_readwrite("krylov_rtol",&MpiHostTtnsEngine::krylov_rtol)
         .def_readwrite("krylov_atol",&MpiHostTtnsEngine::krylov_atol)
+        .def_readwrite("basis_chunk_size",&MpiHostTtnsEngine::basis_chunk_size)
+        .def_readwrite("cache_environments",&MpiHostTtnsEngine::cache_environments)
+        .def_readwrite("persistent_env_end",&MpiHostTtnsEngine::persistent_env_end)
+        .def_readwrite("transactional",&MpiHostTtnsEngine::transactional)
+        .def_readwrite("normalize_roots",&MpiHostTtnsEngine::normalize_roots)
+        .def_readwrite("hamiltonian_shift",&MpiHostTtnsEngine::hamiltonian_shift)
         .def_property_readonly("trace",[](const MpiHostTtnsEngine &e){return e.trace;});
 #endif
     py::class_<GraphOperator, Operator, std::shared_ptr<GraphOperator>>(m, "GraphOperator")

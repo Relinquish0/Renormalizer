@@ -213,7 +213,7 @@ class _MsCompiler(_Compiler):
                 owners[self.up[pair,node]]=owners[self.down[pair,node]]=alpha
         owners[self.identity]=owners[self.identity2]=0
         for op in self.code:
-            if op['kind']=='svd_many':
+            if op['kind'] in ('svd_many','qr_many'):
                 for i,source in enumerate(op['inputs']):
                     owners[op['outputs'][2*i]]=owners[op['outputs'][2*i+1]]=owners[source]
             elif op['kind']!='coupled':

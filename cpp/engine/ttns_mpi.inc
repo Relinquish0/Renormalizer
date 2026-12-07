@@ -57,6 +57,7 @@ MpiHostTtnsEngine::MpiHostTtnsEngine(std::vector<Tensor> initial,Shape ids,std::
      shapes(std::move(layout)),owners(std::move(homes)),placement(std::move(places)),
      last_use(shapes.size(),-1),program(std::move(code)),nsites(sites),immutable_end(immutable) {
     auto info=mpi_initialize();rank=info.first;size=info.second;
+    persistent_env_end=immutable_end;
     mpi_check(MPI_Comm_dup(MPI_COMM_WORLD,&comm),"MPI duplicate communicator");
     MPI_Comm_set_errhandler(comm,MPI_ERRORS_RETURN);
     try {
@@ -95,11 +96,11 @@ MpiHostTtnsEngine::MpiHostTtnsEngine(std::vector<Tensor> initial,Shape ids,std::
                     for(const auto &term:op.terms)if(term.target<0 || term.source<0 ||
                         size_t(std::max(term.target,term.source))>=placement.size() || term.inputs.empty() ||
                         term.inputs.back()!=op.outputs[term.source])throw std::invalid_argument("MPI coupled term");
-                } else if(op.kind=="svd_many" || op.kind=="svd") {
+                } else if(op.kind=="svd_many" || op.kind=="svd" || op.kind=="qr_many") {
                     if(op.outputs.size()!=2*op.inputs.size())throw std::invalid_argument("MPI SVD arity");
                     for(size_t i=0;i<op.inputs.size();++i)if(owners[op.inputs[i]]!=owners[op.outputs[2*i]] ||
                         owners[op.inputs[i]]!=owners[op.outputs[2*i+1]])throw std::invalid_argument("MPI SVD ownership");
-                } else if(op.kind!="contract" && op.kind!="transform" && op.kind!="conjugate")
+                } else if(op.kind!="contract" && op.kind!="transform" && op.kind!="conjugate" && op.kind!="begin_sweep")
                     throw std::invalid_argument("MPI unsupported instruction");
             }
         });
@@ -225,7 +226,9 @@ struct MpiHostHamiltonian {
                     auto dest=set_view(x,slot,shape);auto value=m.buffer.to(e.compute_context);assign_scaled(dest,value,1);
                 }
             }
-            output=op->apply(x);e.compute_context->synchronize();
+            output=op->apply(x);
+            if(e.hamiltonian_shift)output.axpy(-e.hamiltonian_shift,input);
+            e.compute_context->synchronize();
         });return output;
     }
 };
@@ -249,10 +252,19 @@ void MpiHostTtnsEngine::coupled(const TtnsInstruction &instruction,double dt) {
         mpi_check(MPI_Allreduce(&local,&total,1,MPI_DOUBLE,MPI_SUM,comm),"MPI global norm");return std::sqrt(total);
     };
     double norm=global_norm(bank);checked([&]{if(!(norm>0) || !std::isfinite(norm))throw std::runtime_error("invalid global norm");});
-    std::vector<Tensor> basis;std::vector<double> alpha,beta;Tensor previous,result;
+    std::vector<Tensor> basis,chunks;size_t capacity=0;
+    std::vector<double> alpha,beta;Tensor previous,result;
     auto append=[&](const Tensor &value,double scale) {
-        checked([&]{basis.push_back(value.scaled(scale));size_t bytes=0;
-            for(const auto &v:basis)bytes+=v.storage->capacity;
+        checked([&]{
+            if(basis_chunk_size>0) {
+                size_t j=basis.size();
+                if(j==capacity){size_t grow=std::min<size_t>(basis_chunk_size,n-capacity);
+                    chunks.emplace_back(compute_context,Shape{int64_t(grow),int64_t(bank.size())},DType::c128);capacity+=grow;}
+                size_t begin=capacity-chunks.back().shape[0];
+                auto row=set_view(chunks.back(),j-begin,bank_shape);assign_scaled(row,value,scale);basis.push_back(row);
+            } else basis.push_back(value.scaled(scale));
+            size_t bytes=0;
+            for(const auto &v:(basis_chunk_size>0?chunks:basis))bytes+=v.storage->capacity;
             basis_peak_bytes=std::max(basis_peak_bytes,bytes);});
     };
     append(bank,1/norm);int iterations=0;
@@ -290,25 +302,32 @@ void MpiHostTtnsEngine::coupled(const TtnsInstruction &instruction,double dt) {
 void MpiHostTtnsEngine::step(double dt) {
     std::lock_guard<std::recursive_mutex> lock(mutex);
     pending_error.clear();
-    checked([&]{if(!std::isfinite(dt) || dt==0 || krylov_rtol<0 || krylov_atol<0 ||
-        !std::isfinite(krylov_rtol) || !std::isfinite(krylov_atol) || svd_workers<1)throw std::invalid_argument("MPI timestep/settings");});
-    double settings[3]={dt,krylov_rtol,krylov_atol},low[3],high[3];
-    MPI_Allreduce(settings,low,3,MPI_DOUBLE,MPI_MIN,comm);MPI_Allreduce(settings,high,3,MPI_DOUBLE,MPI_MAX,comm);
-    for(int i=0;i<3;++i)if(low[i]!=high[i])throw std::invalid_argument("MPI ranks supplied different timestep/tolerances");
-    auto backup=std::vector<Tensor>(registers.begin(),registers.begin()+nsites);
-    size_t trace_start=trace.size(),pc=0;
+    size_t body=0,keep=cache_environments?persistent_env_end:immutable_end;
+    checked([&]{if(failed || !std::isfinite(dt) || dt==0 || krylov_rtol<0 || krylov_atol<0 ||
+        !std::isfinite(krylov_rtol) || !std::isfinite(krylov_atol) || !std::isfinite(hamiltonian_shift) ||
+        basis_chunk_size<0 || keep<immutable_end || keep>registers.size() || svd_workers<1)
+            throw std::invalid_argument("MPI timestep/settings or consumed failed state");
+        if(cache_environments){while(body<program.size() && program[body].kind!="begin_sweep")++body;
+            if(body==program.size())throw std::invalid_argument("environment cache requires an explicit MPS sweep boundary");}});
+    double settings[10]={dt,krylov_rtol,krylov_atol,hamiltonian_shift,double(basis_chunk_size),double(keep),
+        double(cache_environments),double(transactional),double(normalize_roots),double(environment_valid)},low[10],high[10];
+    MPI_Allreduce(settings,low,10,MPI_DOUBLE,MPI_MIN,comm);MPI_Allreduce(settings,high,10,MPI_DOUBLE,MPI_MAX,comm);
+    for(int i=0;i<10;++i)if(low[i]!=high[i])throw std::invalid_argument("MPI ranks supplied different execution settings");
+    std::vector<Tensor> backup;if(transactional)backup.assign(registers.begin(),registers.begin()+nsites);
+    size_t trace_start=trace.size(),pc=cache_environments && environment_valid?body:0;
     try {
         for(;pc<program.size();++pc) {
             const auto &op=program[pc];
+            if(op.kind=="begin_sweep")continue;
             if(op.kind=="coupled")coupled(op,dt);
-            else if(op.kind=="svd" || op.kind=="svd_many") {
+            else if(op.kind=="svd" || op.kind=="svd_many" || op.kind=="qr_many") {
                 checked([&] {
                     std::vector<Tensor> input;std::vector<size_t> ids;
                     for(size_t i=0;i<op.inputs.size();++i)if(owners[op.inputs[i]]==rank) {
                         input.push_back(registers[op.inputs[i]].to(compute_context));ids.push_back(i);
                     }
                     if(!input.empty()) {
-                        auto results=svd_split_many(input,svd_pool,svd_workers,&workspace);
+                        auto results=op.kind=="qr_many"?qr_split_many(input,workspace):svd_split_many(input,svd_pool,svd_workers,&workspace);
                         for(size_t i=0;i<ids.size();++i) {
                             publish(op.outputs[2*ids[i]],results[i].first.to(host_context));
                             publish(op.outputs[2*ids[i]+1],results[i].second.to(host_context));
@@ -345,13 +364,21 @@ void MpiHostTtnsEngine::step(double dt) {
                     catch(...){pending_error="unknown local instruction error";}
                 }
             }
-            for(auto id:op.inputs)if(size_t(id)>=immutable_end && last_use[id]==int(pc))registers[id]=Tensor();
+            for(auto id:op.inputs)if(size_t(id)>=keep && last_use[id]==int(pc))registers[id]=Tensor();
         }
         checked([&]{compute_context->synchronize();});
-        for(size_t i=immutable_end;i<registers.size();++i)registers[i]=Tensor();++steps;
+        for(size_t i=keep;i<registers.size();++i)registers[i]=Tensor();
+        if(normalize_roots) {
+            auto weights=populations();auto *data=static_cast<const double*>(weights.data());double total=0;
+            for(size_t a=0;a<placement.size();++a)total+=data[a];
+            checked([&]{if(!(total>0) || !std::isfinite(total))throw std::runtime_error("invalid global normalization");
+                for(size_t a=0;a<placement.size();++a)if(placement[a]==rank)registers[a]=registers[a].scaled(1/std::sqrt(total));});
+        }
+        environment_valid=cache_environments;++steps;
     } catch(const std::exception &error) {
         pending_error.clear();
-        for(size_t i=0;i<nsites;++i)registers[i]=backup[i];
+        if(transactional)for(size_t i=0;i<nsites;++i)registers[i]=backup[i];else failed=true;
+        environment_valid=false;
         for(size_t i=immutable_end;i<registers.size();++i)registers[i]=Tensor();trace.resize(trace_start);
         throw std::runtime_error("MPI host sweep instruction="+std::to_string(pc)+": "+error.what());
     }
