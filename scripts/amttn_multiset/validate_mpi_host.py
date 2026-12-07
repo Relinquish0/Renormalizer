@@ -5,13 +5,14 @@ import numpy as np
 import opt_einsum as oe
 p=argparse.ArgumentParser();p.add_argument('directory',type=Path)
 p.add_argument('--initial',type=Path,required=True);p.add_argument('--cpu',action='store_true')
+p.add_argument('--four-ranks',type=int,choices=[2,4],default=4)
 p.add_argument('--resident',type=Path);args=p.parse_args()
 if args.cpu:xp=np
 else:
     import cupy as xp
 spec=json.loads((args.initial/'metadata.json').read_text());nodes=spec['nodes'];n=spec['N']
 errors=[];runs={};stats={}
-for name,count in [('one',1),('four',4)]:
+for name,count in [('one',1),('four',args.four_ranks)]:
     folder=args.directory/name
     values=[json.loads((folder/('rank%d.json'%r)).read_text()) for r in range(count)]
     root=values[0];runs[name]=(folder,values)
