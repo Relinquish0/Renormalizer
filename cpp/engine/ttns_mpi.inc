@@ -213,12 +213,12 @@ struct MpiHostHamiltonian {
         }
         Tensor output;
         e.checked([&] {
+            for(const auto &m:messages)if(e.rank==m.source)e.halo_sent_bytes+=bytes;
             Tensor x=input;
             if(sources[e.rank].size()!=sets[e.rank].size()) {
                 x=Tensor(e.compute_context,op->source_shape,DType::c128);
                 auto prefix=x;prefix.shape[0]=sets[e.rank].size();assign_scaled(prefix,input,1);
                 for(auto &m:messages) {
-                    if(e.rank==m.source)e.halo_sent_bytes+=bytes;
                     if(e.rank!=m.target)continue;
                     e.halo_received_bytes+=bytes;
                     size_t slot=std::find(sources[e.rank].begin(),sources[e.rank].end(),m.set)-sources[e.rank].begin();

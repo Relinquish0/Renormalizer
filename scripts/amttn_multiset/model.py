@@ -87,7 +87,7 @@ def load_spec(folder):
     for node in spec['nodes']:assert digest(folder/('node_%d.npz'%node['id']))==node['sha256']
     return spec
 
-def build_reno(folder,spec):
+def build_reno(folder,spec,owned_sets=None):
     from renormalizer import BasisSHO,Op
     from renormalizer.model.basis import BasisDummy
     from renormalizer.tn import BasisTree,TreeNodeBasis,TreeNodeTensor,TTNS,MsTTNS,MsTTNO
@@ -108,10 +108,16 @@ def build_reno(folder,spec):
         if item['children']:bank=np.expand_dims(bank,-2)
         for a in range(n):
             array=bank[a]
+            if owned_sets is not None and a not in owned_sets:
+                # Non-owned components provide shape/QN metadata to the global
+                # compiler only; their numeric data must never be imported.
+                array=np.broadcast_to(np.array(0j),array.shape)
             banks[a].append(TreeNodeTensor(array,np.zeros((array.shape[-1],1),int)))
     components=[]
-    for nodes in banks:
-        comp=TTNS(tree,root=copy_connection(bnodes,nodes));comp.check_canonical();components.append(comp)
+    for a,nodes in enumerate(banks):
+        comp=TTNS(tree,root=copy_connection(bnodes,nodes))
+        if owned_sets is None or a in owned_sets:comp.check_canonical()
+        components.append(comp)
     state=MsTTNS(tree,ttns_list=components,_copy_components=False)
     state.evolve_config=EvolveConfig(EvolveMethod.tdvp_ps,adaptive=False)
     state.compress_config=CompressConfig(CompressCriteria.fixed,max_bonddim=spec['chi'])
