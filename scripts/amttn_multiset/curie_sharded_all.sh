@@ -38,8 +38,7 @@ run() {
 }
 four() {
     local chi=$1 steps=$2 n=$3 d=$4 out=$5
-    if run "$chi" 4 0 4gpu-device "$steps" "$n" "$d" "$out";then return 0;fi
-    status=$?
+    if run "$chi" 4 0 4gpu-device "$steps" "$n" "$d" "$out";then return 0;else status=$?;fi
     if [[ $status != 86 ]];then return "$status";fi
     run "$chi" 4 1 4gpu-managed "$steps" "$n" "$d" "$out"
 }
