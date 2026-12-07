@@ -274,10 +274,29 @@ Tensor Tensor::clone() const {
         std::memcpy(out.data(), data(), nbytes());
     } else {
         auto m = meta(*this);
-        for (size_t i = 0; i < size(); ++i)
-            std::memcpy(static_cast<char *>(out.data()) + i * itemsize(dtype),
-                        static_cast<const char *>(data()) + address(i, m) * itemsize(dtype),
-                        itemsize(dtype));
+        ++c->pack_calls;c->pack_bytes+=nbytes();
+        // Advance a strided odometer, copying contiguous tails in blocks.
+        // The former per-element modulo/divide loop dominated host-stored
+        // sweeps after a QR/SVD axis permutation. This copies identical bytes.
+        int outer=m.rank-1;size_t block=1,bytes=itemsize(dtype);
+        while(outer>=0 && (m.shape[outer]<=1 || m.strides[outer]==int64_t(block))) {
+            block*=size_t(m.shape[outer]);--outer;
+        }
+        size_t block_bytes=block*bytes,count=size()/block;
+        int64_t indices[16]{},offset=0;
+        auto *dest=static_cast<char*>(out.data());const auto *source=static_cast<const char*>(data());
+        for(size_t i=0;i<count;++i,dest+=block_bytes) {
+            const auto *from=source+offset*int64_t(bytes);
+            if(block_bytes==16)std::memcpy(dest,from,16);
+            else if(block_bytes==8)std::memcpy(dest,from,8);
+            else if(block_bytes==4)std::memcpy(dest,from,4);
+            else std::memcpy(dest,from,block_bytes);
+            for(int axis=outer;axis>=0;--axis) {
+                ++indices[axis];offset+=m.strides[axis];
+                if(indices[axis]<m.shape[axis])break;
+                offset-=m.shape[axis]*m.strides[axis];indices[axis]=0;
+            }
+        }
     }
     return out;
 }

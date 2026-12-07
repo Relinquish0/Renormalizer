@@ -7,7 +7,7 @@ export MPI_HOME=/home/software/mpi/openmpi/4.1.6-gcc-10.2.0
 export GCC_HOME=/home/software/gcc/10.2.0
 export MKLROOT=/home/share/software/oneapi/mkl/2025.1
 export PATH="$DEV_PREFIX/bin:$MPI_HOME/bin:$GCC_HOME/bin:$CUDA_HOME/bin:$PATH"
-export LD_LIBRARY_PATH="$MPI_HOME/lib:$GCC_HOME/lib64:$MKLROOT/lib:$CUDA_HOME/lib64:/home/225010024/miniconda3/envs/reno/lib:${LD_LIBRARY_PATH:-}"
+export LD_LIBRARY_PATH="$MPI_HOME/lib:$GCC_HOME/lib64:/home/software/gcc/gmp/6.3.0/lib:/home/software/gcc/mpc/1.3.0/lib:/home/software/gcc/mpfr/4.2.1/lib:$MKLROOT/lib:$CUDA_HOME/lib64:/home/225010024/miniconda3/envs/reno/lib:${LD_LIBRARY_PATH:-}"
 export LD_PRELOAD=/home/225010024/miniconda3/envs/reno/lib/libstdc++.so.6
 export PYTHONDONTWRITEBYTECODE=1 PYTHONHASHSEED=0 PYTHONUNBUFFERED=1 MPLBACKEND=Agg
 export PYTHONPYCACHEPREFIX=/tmp/225010024-figure3-pycache NUMBA_CACHE_DIR=/tmp/225010024-figure3-numba

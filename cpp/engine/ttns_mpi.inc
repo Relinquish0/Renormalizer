@@ -151,7 +151,9 @@ Tensor MpiHostTtnsEngine::fetch(int id,int target) {
 void MpiHostTtnsEngine::publish(int id,Tensor value) {
     if(owners.at(id)!=rank || value.context()!=host_context || value.shape!=shapes[id])
         throw std::runtime_error("MPI host publication ownership/layout");
-    registers[id]=std::move(value);
+    // States feed several environments/Hamiltonian pairs. Materialize a
+    // permutation once here instead of repacking it on every subsequent read.
+    registers[id]=size_t(id)<nsites?value.packed():std::move(value);
 }
 struct MpiHostHamiltonian {
     MpiHostTtnsEngine &e;
