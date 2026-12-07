@@ -28,3 +28,4 @@ for ranks in 1 4;do
 done
 "$PY" "$SOURCE_REPO/scripts/amttn_multiset/validate_mpi_host.py" "$ROOT/cpu-model-$SLURM_JOB_ID" \
   --initial "$initial/initial-n4-d2-chi4" --cpu >"$ROOT/check-model-compare-$SLURM_JOB_ID.log" 2>&1
+sha256sum "$engine" >"$ROOT/CPU_VALIDATED_ENGINE.sha256"

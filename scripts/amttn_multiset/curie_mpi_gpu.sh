@@ -2,6 +2,7 @@
 set -euo pipefail
 source /curie-home/zengjj/renormalizer-cpp-audit/amttn-mpi-host-20261207/curie_mpi_env.sh
 "$PY" "$DEV_REPO/scripts/verify_environment.py" --expected-prefix "$DEV_PREFIX"
+sha256sum -c "$ROOT/CPU_VALIDATED_ENGINE.sha256"
 base="$ROOT/results/$SLURM_JOB_ID";mkdir -p "$base"
 revision=$(git -C "$SOURCE_REPO" rev-parse HEAD)
 build_revision=$(cat "$ROOT/core-stage/SOURCE_REVISION")
@@ -14,6 +15,13 @@ engine="$base/$(basename "$library")";cp "$library" "$engine"
 echo "$revision" >"$ROOT/SOURCE_REVISION";echo "$build_revision" >"$base/CORE_SOURCE_REVISION"
 sha256sum "$engine" >"$base/engine.sha256"
 nvidia-smi >"$base/hardware.txt";nvidia-smi topo -m >"$base/topology.txt"
+export RENO_GPU_PEER_COPY=host
+"$PY" "$SOURCE_REPO/scripts/amttn_multiset/run_pytest_isolated.py" --repo "$SOURCE_REPO" --engine "$engine" \
+  -x -q "$DEV_REPO/renormalizer/_core/tests/test_ms_ttns_engine.py" \
+  "$DEV_REPO/renormalizer/_core/tests/test_ttns_dynamic_krylov.py" \
+  "$DEV_REPO/renormalizer/_core/tests/test_ttns_engine.py" \
+  "$DEV_REPO/renormalizer/_core/tests/test_ms_ttns_sharded.py" \
+  "$DEV_REPO/renormalizer/_core/tests/test_engine.py" >"$base/regression.log" 2>&1
 for ranks in 1 4;do
   timeout 600 mpirun --oversubscribe --bind-to core -np "$ranks" "$PY" -u \
     "$SOURCE_REPO/scripts/amttn_multiset/check_mpi_host.py" --repo "$SOURCE_REPO" --engine "$engine" --device 0 \
