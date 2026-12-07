@@ -21,13 +21,14 @@ def agree(work):
     except Exception as error:message=repr(error)
     core.mpi_agree_error(message)
 
-def exact_coupled(rollback=False,localized=False):
-    nset=4;d=17;rng=np.random.default_rng(761)
+def exact_coupled(rollback=False,localized=False,nset=4):
+    d=17;rng=np.random.default_rng(761)
     matrix=rng.normal(size=(nset*d,nset*d))+1j*rng.normal(size=(nset*d,nset*d))
     matrix=(matrix+matrix.conj().T)*3
     vector=rng.normal(size=nset*d)+1j*rng.normal(size=nset*d);vector/=np.linalg.norm(vector)
     if localized:
-        vector[:2*d]=0;vector[3*d:]=0;vector/=np.linalg.norm(vector)
+        keep=vector.reshape(nset,d)[nset//2].copy();vector[:]=0
+        vector.reshape(nset,d)[nset//2]=keep;vector/=np.linalg.norm(vector)
     places=[a*size//nset for a in range(nset)]
     arrays=[v for v in vector.reshape(nset,d)];owners=places.copy();terms=[]
     for a in range(nset):
@@ -65,9 +66,9 @@ def exact_coupled(rollback=False,localized=False):
         try:engine.step(.1 if rank==0 else .2)
         except ValueError:failed=True
         assert failed
-    return dict(dynamic_depth=None if rollback else engine.trace[0][2],rollback=rollback,localized=localized)
+    return dict(nset=nset,dynamic_depth=None if rollback else engine.trace[0][2],rollback=rollback,localized=localized)
 
-results=[exact_coupled(),exact_coupled(localized=True),exact_coupled(True)]
+results=[exact_coupled(),exact_coupled(localized=True),exact_coupled(nset=5,localized=True),exact_coupled(True)]
 from renormalizer import BasisSHO,Op
 from renormalizer.tn import BasisTree,TTNS,MsTTNS,MsTTNO
 from renormalizer.utils import EvolveConfig,EvolveMethod
