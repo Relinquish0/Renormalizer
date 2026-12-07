@@ -1,5 +1,5 @@
 """Collective native sweep, dense physics, dynamic depth and rollback checks."""
-import argparse,json
+import argparse,json,os
 from pathlib import Path
 import numpy as np
 from scipy.linalg import expm
@@ -7,7 +7,12 @@ from mpi_loader import load
 
 p=argparse.ArgumentParser();p.add_argument('--engine',type=Path,required=True)
 p.add_argument('--repo',type=Path,required=True);p.add_argument('--device',type=int,default=-1)
-args=p.parse_args();core,facade=load(args.engine,args.repo);rank,size=facade.initialize()
+args=p.parse_args()
+if args.device>=0:
+    local=int(os.environ.get('OMPI_COMM_WORLD_LOCAL_RANK','0'))
+    devices=os.environ['CUDA_VISIBLE_DEVICES'].split(',')
+    os.environ['CUDA_VISIBLE_DEVICES']=devices[local];os.environ['RENO_GPU']='0'
+core,facade=load(args.engine,args.repo);rank,size=facade.initialize()
 assert size in (1,2,4)
 
 def agree(work):
@@ -103,4 +108,8 @@ for batch in [False,True]:
         assert all(t.device==-1 for _,t in native.state.export_owned_sites())
         assert len(native.owned_arrays())==native.nn*native.placement.count(rank)
     results.append(dict(batch=batch,max_wavefunction_difference_root=error))
-print(json.dumps(dict(rank=rank,ranks=size,device=args.device,passed=True,results=results)),flush=True)
+bus=None
+if args.device>=0:
+    import cupy as cp
+    bus=cp.cuda.Device(0).pci_bus_id
+print(json.dumps(dict(rank=rank,ranks=size,device=args.device,gpu_bus=bus,passed=True,results=results)),flush=True)

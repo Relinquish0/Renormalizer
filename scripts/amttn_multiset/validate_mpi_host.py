@@ -80,6 +80,7 @@ if args.resident:
         if not resident_check['passed']:errors.append('resident full-state overlap')
         phase=resident['memory']['phases']['evolution']
         stats['resident_four']=dict(workload_seconds=resident['workload_seconds'],
+            host_rss_peak_gib_per_rank=[resident['host_peak_rss_bytes']/1024**3],
             highest_device_sample_peak_gib=max(phase['device_peak_bytes'])/1024**3,
             highest_process_sample_peak_gib=max(phase['process_peak_bytes'])/1024**3,
             allocation_policy=resident['allocation_policy'])
