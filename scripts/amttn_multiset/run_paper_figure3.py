@@ -13,7 +13,10 @@ p.add_argument('--expected-prefix',type=Path,required=True)
 p.add_argument('--side',type=int,default=21);p.add_argument('--d',type=int,default=8)
 p.add_argument('--chi',type=int,default=64);p.add_argument('--steps',type=int,default=5)
 p.add_argument('--dt',type=float,default=.1);p.add_argument('--cpu',action='store_true')
-p.add_argument('--no-export',action='store_true');args=p.parse_args()
+p.add_argument('--no-export',action='store_true');p.add_argument('--functional-check',action='store_true')
+args=p.parse_args()
+if args.functional_check and (args.side**2>16 or args.steps>3 or args.chi>8):
+    raise RuntimeError('Functional checks cannot be used for the full paper benchmark')
 if Path(sys.prefix).resolve()!=args.expected_prefix.resolve():raise RuntimeError('Wrong development interpreter')
 local_rank=int(os.environ.get('OMPI_COMM_WORLD_LOCAL_RANK',os.environ.get('SLURM_LOCALID','0')))
 if args.cpu:os.environ['CUDA_VISIBLE_DEVICES']='';os.environ['RENO_NO_GPU']='1'
@@ -54,12 +57,13 @@ sampler=None;bus=None;gpu='CPU correctness check'
 if not args.cpu:
     import cupy as cp
     bus=cp.cuda.Device(0).pci_bus_id;gpu=cp.cuda.runtime.getDeviceProperties(0)['name'].decode()
-    if 'V100' not in gpu:raise RuntimeError('Paper benchmark requires V100 hardware')
+    if 'V100' not in gpu and not args.functional_check:raise RuntimeError('Paper benchmark requires V100 hardware')
     sampler=GpuMemorySampler([bus],interval=.1)
 args.output.mkdir(parents=True,exist_ok=True);folder=args.output/('rank%d'%rank);folder.mkdir(exist_ok=True)
 file=folder/'report.json'
 sha=lambda path:hashlib.sha256(Path(path).read_bytes()).hexdigest()
 report=dict(status='setup',mode=args.mode,rank=rank,ranks=size,gpu=gpu,gpu_bus=bus,
+    functional_check=args.functional_check,
     node=os.uname().nodename,job=os.environ.get('SLURM_JOB_ID'),dtype='complex128',startup_substeps=False,
     side=args.side,N=args.side**2,D=args.d,chi=args.chi,J=1.,omega=1.,g=.5,dt=args.dt,steps=args.steps,
     boundary='open',observables=['e_occupations'],decomposition='reduced QR; R-direction uses transpose QR',
