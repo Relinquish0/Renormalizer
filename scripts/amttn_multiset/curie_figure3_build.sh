@@ -5,7 +5,7 @@ ROOT=/curie-home/zengjj/renormalizer-cpp-audit/figure3-mpi-host-20261207
 SOURCE_REPO=$ROOT/repo
 export CUDA_VISIBLE_DEVICES=''
 export MPICC="$MPI_HOME/bin/mpicc"
-"$PY" -m pip install --no-deps --no-build-isolation 'mpi4py==3.1.6' >"$ROOT/install-mpi4py.log" 2>&1
+"$PY" -m pip install --no-index --find-links "$ROOT/packages" --no-deps --no-build-isolation 'mpi4py==3.1.6' >"$ROOT/install-mpi4py.log" 2>&1
 "$PY" "$DEV_REPO/scripts/verify_environment.py" --expected-prefix "$DEV_PREFIX"
 cmake -S "$SOURCE_REPO/cpp" -B "$ROOT/core-build" -DPython_EXECUTABLE="$PY" \
   -DRENO_BUILD_CUDA_ENGINE=ON -DRENO_BUILD_MPI_ENGINE=ON -DRENO_BLAS_LIBRARY="$DEV_PREFIX/lib/libmkl_rt.so" \
