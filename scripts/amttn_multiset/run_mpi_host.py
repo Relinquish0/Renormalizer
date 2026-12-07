@@ -15,7 +15,7 @@ if args.device=='gpu':
     if local_rank>=len(visible) or not visible[local_rank]:raise RuntimeError('One distinct allocated GPU is required per MPI rank')
     os.environ['CUDA_VISIBLE_DEVICES']=visible[local_rank];os.environ['RENO_GPU']='0'
 else:os.environ['CUDA_VISIBLE_DEVICES']=''
-cpus=sorted(os.sched_getaffinity(0));os.sched_setaffinity(0,{cpus[0]})
+cpus=sorted(os.sched_getaffinity(0));os.sched_setaffinity(0,{cpus[local_rank%len(cpus)]})
 from mpi_loader import load
 core,facade=load(args.engine,args.repo);rank,size=facade.initialize()
 import numpy as np
