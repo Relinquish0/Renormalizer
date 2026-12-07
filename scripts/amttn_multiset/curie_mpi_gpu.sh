@@ -2,13 +2,13 @@
 set -euo pipefail
 source /curie-home/zengjj/renormalizer-cpp-audit/amttn-mpi-host-20261207/curie_mpi_env.sh
 "$PY" "$DEV_REPO/scripts/verify_environment.py" --expected-prefix "$DEV_PREFIX"
-sha256sum -c "$ROOT/CPU_VALIDATED_ENGINE.sha256"
+sha256sum -c "${RENO_ENGINE_VALIDATION:-$ROOT/CPU_VALIDATED_ENGINE.sha256}"
 base="$ROOT/results/$SLURM_JOB_ID${RENO_RUN_SUFFIX:-}";mkdir -p "$base"
 revision=${RENO_GPU_DRIVER_REVISION:?Pass a frozen driver revision from the login node}
-build_revision=$(cat "$ROOT/core-stage/SOURCE_REVISION")
+build_revision=${RENO_CORE_SOURCE_REVISION:-$(cat "$ROOT/core-stage/SOURCE_REVISION")}
 SOURCE_REPO="$ROOT/frozen-source/$revision"
 test -f "$SOURCE_REPO/scripts/amttn_multiset/run_mpi_host.py"
-library=$(find "$ROOT/core-stage/renormalizer/_core" -name '_engine*.so' -print -quit)
+library=${RENO_ENGINE_LIBRARY:-$(find "$ROOT/core-stage/renormalizer/_core" -name '_engine*.so' -print -quit)}
 engine="$base/$(basename "$library")";cp "$library" "$engine"
 echo "$revision" >"$ROOT/SOURCE_REVISION";echo "$build_revision" >"$base/CORE_SOURCE_REVISION"
 sha256sum "$engine" >"$base/engine.sha256"
