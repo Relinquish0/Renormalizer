@@ -4,7 +4,7 @@ The original V100 job and the pending 100-step resident controls are not touched
 Completed pilot data stay in their original directory. The matched run uses a
 new immutable driver snapshot and output suffix within the same allocation.
 """
-import argparse,json,os,signal,subprocess,time
+import argparse,json,os,signal,subprocess,time,sys
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('--job',required=True);p.add_argument('--script',type=Path,required=True)
 p.add_argument('--root',type=Path,required=True);p.add_argument('--paper-repo',type=Path);p.add_argument('--paper-engine',type=Path)
@@ -17,6 +17,7 @@ def processes():
         try:
             if f.stat().st_uid!=os.getuid():continue
             command=f.joinpath('cmdline').read_bytes().replace(b'\0',b' ').decode(errors='replace')
+            if not command.strip():continue
             status=f.joinpath('status').read_text();ppid=int(next(s.split()[1] for s in status.splitlines() if s.startswith('PPid:')))
             result[int(f.name)]=(ppid,command)
         except (OSError,StopIteration):pass
@@ -52,7 +53,7 @@ try:
         for ranks in [1,2,4]:
             with (args.root/('paper-mps-gpu-%d.log'%ranks)).open('w') as stream:
                 checks.append(subprocess.run(['mpirun','--oversubscribe','--bind-to','none','-np',str(ranks),
-                    os.environ['PY'],str(args.paper_repo/'scripts/amttn_multiset/check_mpi_mps.py'),
+                    sys.executable,str(args.paper_repo/'scripts/amttn_multiset/check_mpi_mps.py'),
                     '--repo',str(args.paper_repo),'--engine',str(args.paper_engine),'--device','0'],stdout=stream,stderr=subprocess.STDOUT).returncode)
         record['paper_mps_gpu_checks']=checks
     with log.open('w') as stream:
