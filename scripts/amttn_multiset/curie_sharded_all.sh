@@ -3,7 +3,7 @@ set -euo pipefail
 source /curie-home/zengjj/renormalizer-cpp-audit/amttn-set-sharded-a100-20261207/curie_sharded_env.sh
 # Packages are added only to the designated development environment.
 "$PY" -m pip install --index-url https://pypi.org/simple 'numpy==1.24.3' 'cupy-cuda12x==12.3.0' \
-    'networkx==2.8.8' 'nvidia-ml-py==13.615.71' >"$ROOT/install-gpu-packages.log"
+    'fastrlock==0.8.2' 'networkx==2.8.8' 'nvidia-ml-py==13.615.71' >"$ROOT/install-gpu-packages.log"
 "$PY" "$REPO/scripts/verify_environment.py" --expected-prefix "$DEV_PREFIX"
 nvidia-smi
 nvidia-smi topo -m >"$ROOT/topology-$SLURM_JOB_ID.txt"
@@ -31,7 +31,7 @@ run() {
     (
         export AMTTN_MANAGED_ALLOC=$managed
         source "$ROOT/curie_sharded_env.sh"
-        "$PY" "$REPO/scripts/verify_environment.py" --expected-prefix "$DEV_PREFIX"
+        "$PY" "$REPO/scripts/verify_environment.py" --expected-prefix "$DEV_PREFIX" || exit 2
         taskset -c "$cpu" "$PY" -u "$ROOT/run_sharded.py" --root "$ROOT" --gpu-family A100 --gpus "$gpus" \
             --chi "$chi" --steps "$steps" --n "$n" --d "$d" --output "$out/$name.json"
     )
