@@ -32,6 +32,7 @@ report=dict(status='setup',mode='native-%dgpu'%args.gpus,gpus=args.gpus,chi=args
     g=model.G,J=model.J,dt=model.DT,steps=args.steps,node=socket.gethostname(),job=os.environ['SLURM_JOB_ID'],
     pid=os.getpid(),gpu=[v['name'].decode() for v in props],gpu_bus=buses,
     gpu_family=args.gpu_family,gpu_memory_capacity_bytes=[int(v['totalGlobalMem']) for v in props],
+    peer_transport=os.environ.get('RENO_GPU_PEER_COPY','cuda-peer'),
     cpu=next(line.split(':',1)[1].strip() for line in Path('/proc/cpuinfo').read_text().splitlines() if line.startswith('model name')),
     affinity=sorted(os.sched_getaffinity(0)),dtype='complex128',allocation_policy='managed' if managed else 'device',
     policy='original-convergence-set-sharded-v1',initial_sha256=model.digest(folder/'metadata.json'),

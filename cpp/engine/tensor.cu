@@ -342,6 +342,17 @@ Tensor Tensor::to(std::shared_ptr<Context> dest) const {
     if (!nbytes())
         return out;
     if (context()->device >= 0 && dest->device >= 0) {
+        const char *transport=std::getenv("RENO_GPU_PEER_COPY");
+        if(transport && std::string(transport)=="host") {
+            // Explicit byte-preserving transport for machines whose advertised
+            // PCIe P2P route fails an integrity test. Reuse CPU staging space;
+            // both copies are fenced before the staging buffer is reused.
+            thread_local std::vector<unsigned char> staging;
+            staging.resize(nbytes());
+            copy_to_host(staging.data());out.copy_from_host(staging.data());
+            dest->peer_bytes+=nbytes();
+            return out;
+        }
         auto a = packed();
         std::scoped_lock lock(context()->mutex, dest->mutex);
         context()->synchronize();

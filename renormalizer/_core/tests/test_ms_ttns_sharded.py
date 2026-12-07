@@ -47,6 +47,7 @@ def test_full_four_set_sweep(batch):
     for step in range(1,4):
         one.step(.02);four.step(.02)
         actual=vector(four.to_python())
+        np.testing.assert_allclose(vector(one.to_python()),expm(-.02j*step*h)@x,rtol=2e-9,atol=2e-10)
         np.testing.assert_allclose(actual,expm(-.02j*step*h)@x,rtol=2e-9,atol=2e-10)
         np.testing.assert_allclose(actual,vector(one.to_python()),rtol=2e-9,atol=2e-10)
         expected=np.array([np.vdot(actual[i*16:(i+1)*16],actual[i*16:(i+1)*16]).real for i in range(4)])

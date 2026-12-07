@@ -110,7 +110,9 @@ ShardedTtnsEngine::ShardedTtnsEngine(std::vector<Tensor> initial,size_t nodes,si
         bool needed=false;
         for(const auto &op:program)if(op.kind=="coupled")for(const auto &term:op.terms)
             needed=needed || (placement[term.target]==int(r) && placement[term.source]==int(s));
-        if(capable && needed) {
+        const char *transport=std::getenv("RENO_GPU_PEER_COPY");
+        bool host=transport && std::string(transport)=="host";
+        if(capable && needed && !host) {
             DeviceGuard guard(contexts[r]->device);
             auto status=cudaDeviceEnablePeerAccess(contexts[s]->device,0);
             if(status==cudaErrorPeerAccessAlreadyEnabled)cudaGetLastError();

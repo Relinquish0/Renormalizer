@@ -15,7 +15,7 @@ def check(condition,description):
     if not condition:errors.append(description)
 check(one['status']==four['status']=='completed','Incomplete trajectories')
 keys=['chi','N','D','g','J','dt','steps','node','cpu','affinity','dtype','policy','initial_sha256',
-      'driver_sha256','model_sha256','facade_sha256','binary_sha256','sampler_sha256','convergence',
+      'driver_sha256','model_sha256','facade_sha256','binary_sha256','sampler_sha256','convergence','peer_transport',
       'trace_order_sha256','solves','sweeps','python_numeric_guard','versions','svd','cuda_driver','cuda_runtime']
 for key in keys:check(one.get(key)==four.get(key),'Metadata mismatch: '+key)
 check(one['gpu_bus'][0]==four['gpu_bus'][0],'Different primary GPU')
