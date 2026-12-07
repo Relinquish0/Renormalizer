@@ -1,4 +1,4 @@
-"""One/four V100 full-sweep control with native global convergence and NVML."""
+"""One/four GPU full-sweep control with native global convergence and NVML."""
 import renormalizer
 import argparse,gc,hashlib,inspect,json,os,resource,socket,sys
 from pathlib import Path
@@ -14,11 +14,12 @@ p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--root',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
 p.add_argument('--chi',type=int,required=True);p.add_argument('--gpus',type=int,choices=[1,4],required=True)
 p.add_argument('--steps',type=int,default=100);p.add_argument('--n',type=int,default=25);p.add_argument('--d',type=int,default=128)
+p.add_argument('--gpu-family',choices=['V100','A100'],default='V100')
 args=p.parse_args();assert len(os.sched_getaffinity(0))==1
 assert cp.cuda.runtime.getDeviceCount()>=args.gpus
 buses=[cp.cuda.Device(i).pci_bus_id for i in range(args.gpus)]
 props=[cp.cuda.runtime.getDeviceProperties(i) for i in range(args.gpus)]
-assert all(v['name'].decode()=='Tesla V100-PCIE-32GB' for v in props)
+assert all(args.gpu_family in v['name'].decode() for v in props)
 managed=os.environ.get('AMTTN_MANAGED_ALLOC')=='1';managed_pool=None
 if managed:
     assert all(v['managedMemory'] and v['concurrentManagedAccess'] for v in props)
@@ -30,6 +31,7 @@ sampler=GpuMemorySampler(buses)
 report=dict(status='setup',mode='native-%dgpu'%args.gpus,gpus=args.gpus,chi=args.chi,N=args.n,D=args.d,
     g=model.G,J=model.J,dt=model.DT,steps=args.steps,node=socket.gethostname(),job=os.environ['SLURM_JOB_ID'],
     pid=os.getpid(),gpu=[v['name'].decode() for v in props],gpu_bus=buses,
+    gpu_family=args.gpu_family,gpu_memory_capacity_bytes=[int(v['totalGlobalMem']) for v in props],
     cpu=next(line.split(':',1)[1].strip() for line in Path('/proc/cpuinfo').read_text().splitlines() if line.startswith('model name')),
     affinity=sorted(os.sched_getaffinity(0)),dtype='complex128',allocation_policy='managed' if managed else 'device',
     policy='original-convergence-set-sharded-v1',initial_sha256=model.digest(folder/'metadata.json'),

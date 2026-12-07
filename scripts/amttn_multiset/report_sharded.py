@@ -29,8 +29,10 @@ cases.sort();assert [c[0] for c in cases]==[80,128]
 args.output.parent.mkdir(parents=True,exist_ok=True)
 with args.output.with_suffix('.csv').open('w',newline='') as stream:
     writer=csv.DictWriter(stream,fieldnames=list(rows[0]));writer.writeheader();writer.writerows(rows)
+families={c[1].get('gpu_family','V100') for c in cases};assert len(families)==1
+family=next(iter(families))
 fig,axes=plt.subplots(2,2,figsize=(11.5,8));x=np.arange(2);width=.3
-for index,(name,label,color) in enumerate([('one','1 V100','#4c78a8'),('four','4 V100','#f58518')]):
+for index,(name,label,color) in enumerate([('one','1 '+family,'#4c78a8'),('four','4 '+family,'#f58518')]):
     values=[c[1+index] for c in cases]
     timings=[v['workload_seconds']/60 for v in values]
     maximum=[max(v['memory']['phases']['evolution']['device_peak_bytes'])/1024**3 for v in values]
@@ -49,11 +51,11 @@ axes[1,1].set(title='Population difference from one GPU',ylabel=r'Maximum $|\Del
 for ax in axes.ravel():
     ax.set_xticks(x,[r'$\chi=80$',r'$\chi=128$']);ax.set_ylim(0,max(ax.get_ylim()[1]*1.17,1e-15))
     ax.spines[['top','right']].set_visible(False)
-fig.suptitle('Set-sharded Multiset TTNS: 1 vs 4 V100 32 GB\n100 physical steps; one CPU core; original global convergence')
+fig.suptitle('Set-sharded Multiset TTNS: 1 vs 4 '+family+'\n100 physical steps; one CPU core; original global convergence')
 fig.legend(*axes[0,0].get_legend_handles_labels(),loc='upper center',bbox_to_anchor=(.5,.91),ncol=2,frameon=False)
 fig.text(.5,.015,'NVML sampling: 0.5 s. Allocation policies are recorded separately. Full-state overlap checks passed.',ha='center',color='black',fontsize=9)
 fig.tight_layout(rect=[0,.04,1,.86]);fig.savefig(args.output.with_suffix('.png'),dpi=200);fig.savefig(args.output.with_suffix('.pdf'));plt.close(fig)
-lines=['# 单卡 / 四卡 V100 完整 Multiset sweep 对照','','100 个物理步，均已通过完整轨迹与末态波函数核验。',
+lines=['# 单卡 / 四卡 '+family+' 完整 Multiset sweep 对照','','100 个物理步，均已通过完整轨迹与末态波函数核验。',
        '端到端包含启动、演化、观测和输出；构模、导出与独立核验另计。',
        '显存为 NVML 每 0.5 s 的采样峰值，含 CUDA 库与上下文；不是 managed 虚拟分配量。',
        '单卡使用 managed memory；四卡优先驻留显存，若驻留运行失败则保留记录并采用 managed 重测。',

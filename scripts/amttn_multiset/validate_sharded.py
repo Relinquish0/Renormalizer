@@ -19,6 +19,7 @@ keys=['chi','N','D','g','J','dt','steps','node','cpu','affinity','dtype','policy
       'trace_order_sha256','solves','sweeps','python_numeric_guard','versions','svd','cuda_driver','cuda_runtime']
 for key in keys:check(one.get(key)==four.get(key),'Metadata mismatch: '+key)
 check(one['gpu_bus'][0]==four['gpu_bus'][0],'Different primary GPU')
+check(one.get('gpu_family')==four.get('gpu_family'),'Different GPU family')
 check(len(four['gpu_bus'])==len(set(four['gpu_bus']))==4,'Four distinct GPUs required')
 check(one['gpus']==1 and four['gpus']==4,'GPU count mismatch')
 spec=json.loads((args.initial/'metadata.json').read_text());nodes=spec['nodes'];n=spec['N']
