@@ -407,6 +407,7 @@ PYBIND11_MODULE(_engine, m) {
         .def("populations",&MpiHostTtnsEngine::populations,py::call_guard<py::gil_scoped_release>())
         .def("export_sites",&MpiHostTtnsEngine::export_sites,py::call_guard<py::gil_scoped_release>())
         .def("export_owned_sites",&MpiHostTtnsEngine::export_owned_sites,py::call_guard<py::gil_scoped_release>())
+        .def("export_owned_site",&MpiHostTtnsEngine::export_owned_site,py::call_guard<py::gil_scoped_release>())
         .def_readonly("rank",&MpiHostTtnsEngine::rank).def_readonly("size",&MpiHostTtnsEngine::size)
         .def_readonly("steps",&MpiHostTtnsEngine::steps)
         .def_readonly("host_context",&MpiHostTtnsEngine::host_context)

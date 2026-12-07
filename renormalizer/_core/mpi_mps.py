@@ -5,6 +5,7 @@ implementation can remain the reference namespace. No reference class or
 Python numerical callback is retained by the native sweep.
 """
 import gc,pickle,threading
+from time import perf_counter
 import numpy as np
 from .ms_ttns import _MsCompiler
 from .engine import require
@@ -151,10 +152,15 @@ def _protocol(ms_mps,model,comm,placement):
 
 class NativeMpiMps:
     @classmethod
-    def from_reference(cls,ms_mps,model,comm,*,device=0,consume=False,cache_bytes=256*1024**2):
+    def from_reference(cls,ms_mps,model,comm,*,device=0,consume=False,cache_bytes=1024**3):
+        started=perf_counter()
         core=require();rank,size=initialize();n=int(ms_mps.N_electron)
+        core.mpi_agree_error('MPI world/row count mismatch' if n<size or comm.Get_rank()!=rank or comm.Get_size()!=size else '')
         counts=[n//size+(r<n%size) for r in range(size)];placement=[r for r,c in enumerate(counts) for _ in range(c)]
         state,operator=_protocol(ms_mps,model,comm,placement);nn=len(state.node_list)
+        if consume:
+            for a in range(n):
+                if placement[a]!=rank:ms_mps.msmps[a]=None
         # Prefix construction is cheap and does not allocate full unowned rows.
         sources=[c.node_list[i].tensor for i in range(nn) for c in state.ttns_list]
         for pair,values in zip(operator.active_pairs_index,operator.pair_node_tensors):
@@ -172,6 +178,7 @@ class NativeMpiMps:
         shapes,program,owners,persistent=pickle.loads(core.mpi_broadcast_bytes(packet))
         host=core.Context(-1);host.set_cache_limit(64*1024**2)
         compute=core.Context(device);compute.set_cache_limit(cache_bytes);compute.strided_gemm=True
+        compile_seconds=perf_counter()-started;import_started=perf_counter()
         ids=[];initial=[];message=''
         try:
             for a in range(n):
@@ -190,6 +197,7 @@ class NativeMpiMps:
         out.state.cache_environments=True;out.state.persistent_env_end=persistent
         out.state.basis_chunk_size=24;out.state.transactional=not consume
         out.state.normalize_roots=True;out.state.hamiltonian_shift=float(model._energy_offset)
+        out.compile_seconds=compile_seconds;out.precision_import_seconds=perf_counter()-import_started
         return out
 
     def step(self,dt):
@@ -198,6 +206,16 @@ class NativeMpiMps:
         with self._lock:return self.state.populations().to_numpy()
     @property
     def trace(self):return np.asarray(self.state.trace,dtype=np.int32).reshape(-1,4)
+    def write_final(self,directory):
+        """Stream one owned physical-site bank at a time, without a full-state copy."""
+        from pathlib import Path
+        directory=Path(directory);directory.mkdir(parents=True,exist_ok=True)
+        owned=[a for a in range(self.nset) if self.placement[a]==self.rank]
+        for site in range(self.nn):
+            inode=self.nn-1-site
+            bank=np.stack([self.state.export_owned_site(inode*self.nset+a).to_numpy() for a in owned])
+            if site==0:bank=bank[:,None,:,:]
+            np.savez_compressed(directory/('site%04d.npz'%site),tensor=bank,owned=np.asarray(owned))
     def dense(self):
         values=self.state.export_sites()
         if self.rank:return None

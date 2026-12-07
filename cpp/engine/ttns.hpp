@@ -132,6 +132,7 @@ struct MpiHostTtnsEngine {
     Tensor populations();
     std::vector<Tensor> export_sites();
     std::vector<std::pair<int,Tensor>> export_owned_sites() const;
+    Tensor export_owned_site(size_t) const;
 };
 #endif
 } // namespace reno

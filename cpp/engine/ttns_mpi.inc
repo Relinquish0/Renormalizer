@@ -398,3 +398,8 @@ std::vector<std::pair<int,Tensor>> MpiHostTtnsEngine::export_owned_sites() const
     std::lock_guard<std::recursive_mutex> lock(mutex);std::vector<std::pair<int,Tensor>> out;
     for(size_t i=0;i<nsites;++i)if(owners[i]==rank)out.emplace_back(i,registers[i].clone());return out;
 }
+Tensor MpiHostTtnsEngine::export_owned_site(size_t id) const {
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if(id>=nsites || owners[id]!=rank)throw std::invalid_argument("not an owned MPS/TTNS site");
+    return registers[id].clone();
+}
