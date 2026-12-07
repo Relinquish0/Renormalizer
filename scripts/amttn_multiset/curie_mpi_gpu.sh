@@ -21,7 +21,7 @@ export RENO_GPU_PEER_COPY=host
   "$DEV_REPO/renormalizer/_core/tests/test_ms_ttns_sharded.py" \
   "$DEV_REPO/renormalizer/_core/tests/test_engine.py" >"$base/regression.log" 2>&1
 for ranks in 1 4;do
-  timeout 600 mpirun --oversubscribe --bind-to core -np "$ranks" "$PY" -u \
+  timeout 600 mpirun --oversubscribe --bind-to none -np "$ranks" "$PY" -u \
     "$SOURCE_REPO/scripts/amttn_multiset/check_mpi_host.py" --repo "$SOURCE_REPO" --engine "$engine" --device 0 \
     >"$base/check-$ranks.log" 2>&1
 done
@@ -30,6 +30,7 @@ import json,sys
 from pathlib import Path
 rows=[json.loads(s) for s in Path(sys.argv[1]).read_text().splitlines() if s.startswith('{"rank":')]
 assert len(rows)==4 and all(v['passed'] for v in rows)
+assert {v['rank'] for v in rows}==set(range(4)) and {v['ranks'] for v in rows}=={4}
 assert len({v['gpu_bus'] for v in rows})==4, 'MPI ranks must use distinct physical GPUs'
 PY
 failures=0
@@ -37,7 +38,7 @@ for ranks in 4 1;do
   name=four;if [[ $ranks == 1 ]];then name=one;fi
   for chi in 80 128;do
     "$PY" "$DEV_REPO/scripts/verify_environment.py" --expected-prefix "$DEV_PREFIX"
-    if ! mpirun --oversubscribe --bind-to core -np "$ranks" "$PY" -u \
+    if ! mpirun --oversubscribe --bind-to none -np "$ranks" "$PY" -u \
       "$SOURCE_REPO/scripts/amttn_multiset/run_mpi_host.py" --repo "$SOURCE_REPO" --engine "$engine" \
       --initial-root "$ROOT" --chi "$chi" --steps 5 --output "$base/chi$chi/$name" \
       >"$base/mpi-$ranks-chi$chi.log" 2>&1;then failures=$((failures+1));fi
